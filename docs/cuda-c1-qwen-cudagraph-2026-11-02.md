@@ -9,6 +9,48 @@ on an automated corpus (one 1.7B gap is unresolved). Listening quality is
 unqualified, so the variants are labelled Experimental. Raw logs, audio and
 JSON live on scratch storage, not in Git.
 
+## On-demand checks from a Mac
+
+From the repository root with the Colab CLI signed in, run
+`python3 scripts/colab-qwen-cuda.py` to check the bundle locally. Add
+`--run smoke` for 0.6B capture and seeded replay or `--run full` for the
+18 GPU tests across both sizes, including streaming and memory recovery.
+The two modes limit the remote job to six and fifteen minutes respectively.
+Runtime provisioning and shutdown take additional time.
+
+Each run sends a fixed list of backend source and test files to a fresh L4.
+It synthesizes two reference voices there, downloads pinned weights and
+then tests offline. The CLI releases the runtime when the command finishes.
+After an interruption, use `colab sessions` to check for a remaining runtime
+and `colab usage` to check the current rate.
+
+## Colab L4 results, 2026-12-12
+
+All 18 GPU tests and 12 required checks in `qualify-qwen-cudagraph.py`
+passed, including ten load and unload cycles. The processor, codec and
+weights now load from the same pinned snapshot without a cached main
+branch reference. The size-switch check now loads the second snapshot
+before switching back. Earlier runs of that check could reuse the first
+snapshot for both sizes.
+
+The separate timing comparison used two synthetic eSpeak NG voices,
+three English scripts and seeds 42 and 7. Each size ran in stock, graph,
+graph, stock order in one process. Wall times include CUDA synchronization
+and exclude loading, reference preparation and one warm-up per batch.
+
+| Qwen Base | Median warm time, stock → graphs | Median compute seconds per audio second, stock → graphs |
+| --- | --- | --- |
+| 0.6B | 8.21 → 1.39 s | 2.16 → 0.41 |
+| 1.7B | 7.14 → 1.78 s | 2.19 → 0.52 |
+
+Graphs were faster for all 24 input pairs. Graph preparation took about
+8.3–8.4 seconds per load in the comparison. Keep the model loaded between
+takes in the same job. All 48 outputs were finite mono 24 kHz with no
+clipped samples. Whisper large-v3 matched 41 of 42 checked clips (all
+24 graph clips and 18 stock clips) after normalizing case, punctuation
+and numbers. It transcribed “Maya” as “Meyer” once on 0.6B graphs.
+Pauses and durations varied. These checks do not establish listening quality.
+
 ## Runtime
 
 - Package `faster-qwen3-tts==0.3.2` (commit `a70afc0f`, MIT), installed
@@ -182,10 +224,11 @@ run outside the TTS lock. Capture now gives the upstream graph modules one
 reused stream per device instead, and nothing clears workspaces globally. The
 cycle test fails without a fix and passes with this one.
 
-## Unqualified
+## Remaining checks
 
-Listening quality, other NVIDIA GPUs, Linux, frozen builds (C2), first audible
-device latency, and the cause of the stock host modes.
+Listening quality, other GPU models, frozen builds (C2), first audible
+device latency, recovery from actual VRAM exhaustion and the cause of the
+stock host modes remain open.
 
 ## Rollback
 
