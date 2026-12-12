@@ -18,10 +18,12 @@ import { EmptyState, Field, StudioButton } from './ui';
 
 export function ScriptEditor({
   emptyAction,
+  onGoToMix,
   onOpenPassageSettings,
   onOpenPronunciation,
 }: {
   emptyAction?: ReactNode;
+  onGoToMix?: () => void;
   onOpenPassageSettings?: (id: string, opener: HTMLButtonElement) => void;
   onOpenPronunciation?: (opener: HTMLButtonElement) => void;
 }) {
@@ -32,6 +34,7 @@ export function ScriptEditor({
   const [text, setText] = useState('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const passages = project.document.passages;
+  const audioOnly = !passages.length && !!project.document.clips.length;
   const generating = new Set(
     project.jobs
       .filter((job) => job.passage_id && isJobActive(job.status))
@@ -66,15 +69,15 @@ export function ScriptEditor({
               {onOpenPronunciation && (
                 <button
                   type="button"
-                  className="studio-quiet"
+                  className="studio-quiet studio-pronunciation-action"
                   onClick={(event) => onOpenPronunciation(event.currentTarget)}
                 >
                   <BookOpen size={15} /> Pronunciation
                 </button>
               )}
-              {missingOrStaleIds.length > 0 && (
+              {passages.length > 1 && missingOrStaleIds.length > 0 && (
                 <button
-                  className="studio-quiet"
+                  className="studio-select-unfinished"
                   type="button"
                   disabled={!canMutate}
                   onClick={() => {
@@ -94,7 +97,13 @@ export function ScriptEditor({
           </header>
         ) : (
           <EmptyState
-            title={emptyAction ? 'Start your project' : 'Add a script'}
+            title={
+              audioOnly
+                ? 'Audio on the timeline'
+                : emptyAction
+                  ? 'Start your project'
+                  : 'Add a script'
+            }
             action={
               <div className="studio-start-actions">
                 <DialogTrigger asChild>
@@ -103,12 +112,17 @@ export function ScriptEditor({
                   </Button>
                 </DialogTrigger>
                 {emptyAction}
+                {audioOnly && onGoToMix && (
+                  <StudioButton onClick={onGoToMix}>Open mix</StudioButton>
+                )}
               </div>
             }
           >
-            {emptyAction
-              ? 'Paste a script to create voice takes, or import audio to build an arrangement.'
-              : 'Paste your script to create passages and assign voices.'}
+            {audioOnly
+              ? 'Open Mix to arrange your clips, or add a script for narration.'
+              : emptyAction
+                ? 'Paste a script to create voice takes, or import audio to build an arrangement.'
+                : 'Paste your script to create passages and assign voices.'}
           </EmptyState>
         )}
         <DialogContent className="studio studio-modal">

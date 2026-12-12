@@ -76,14 +76,12 @@ function text(value: any): string {
 }
 const button = (label: string) =>
   renderer.root.findAllByType('button').find((n) => text(n.props.children).includes(label))!;
-const input = (placeholder: string) => renderer.root.findByProps({ placeholder });
+const search = () => renderer.root.findByProps({ 'aria-label': 'Search projects' });
 function field(label: string) {
   const id = renderer.root
     .findAllByType('label')
     .find((node) => text(node.props.children) === label)!.props.htmlFor;
-  return [...renderer.root.findAllByType('input'), ...renderer.root.findAllByType('textarea')].find(
-    (node) => node.props.id === id,
-  )!;
+  return renderer.root.findAll((node) => typeof node.type === 'string' && node.props.id === id)[0]!;
 }
 async function mount() {
   await act(async () => {
@@ -113,13 +111,13 @@ test('lists, filters, and links projects', async () => {
     ],
   });
   await mount();
-  act(() => input('Search projects or clients').props.onChange({ target: { value: 'ACME' } }));
+  act(() => search().props.onChange({ target: { value: 'ACME' } }));
   expect(JSON.stringify(renderer.toJSON())).not.toContain('Second');
   expect(
     renderer.root.findAllByType('a').find((n) => text(n.props.children).includes('First'))!.props
       .params,
   ).toEqual({ projectId: 'a', workspace: 'edit' });
-  act(() => input('Search projects or clients').props.onChange({ target: { value: 'missing' } }));
+  act(() => search().props.onChange({ target: { value: 'missing' } }));
   expect(JSON.stringify(renderer.toJSON())).toContain('No matching projects');
 });
 test('creation submits trimmed metadata once while pending and navigates', async () => {
@@ -175,7 +173,7 @@ test('copies the selected Story', async () => {
   };
   await mount();
   await click('Copy from Story…');
-  act(() => renderer.root.findByType('select').props.onChange({ target: { value: 's' } }));
+  act(() => field('Story').props.onChange({ target: { value: 's' } }));
   await click('Create studio copy');
   expect(calls).toEqual(['s']);
   expect(destination.params.projectId).toBe('copied');

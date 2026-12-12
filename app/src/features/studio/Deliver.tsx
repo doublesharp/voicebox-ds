@@ -1,5 +1,5 @@
 import { ArrowRight, Download, FileArchive, Headphones } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { type Ref, useEffect, useRef, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -21,10 +21,12 @@ import { Field, StudioButton } from './ui';
 import { useRevisionDocument } from './useRevisionDocument';
 
 export function Deliver({
+  triggerRef,
   onCreateCheckpoint,
   onGoToMix,
   onGoToEdit,
 }: {
+  triggerRef?: Ref<HTMLButtonElement>;
   onCreateCheckpoint?: (onSaved: () => void) => void;
   onGoToMix?: () => void;
   onGoToEdit?: () => void;
@@ -95,6 +97,7 @@ export function Deliver({
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <button
+          ref={triggerRef}
           type="button"
           className={hasCheckpoint || !!request ? 'studio-primary' : 'studio-quiet'}
         >

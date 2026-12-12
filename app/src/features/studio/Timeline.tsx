@@ -12,9 +12,11 @@ import './waveforms.css';
 export function Timeline({
   compact = false,
   importOnly = false,
+  onGoToEdit,
 }: {
   compact?: boolean;
   importOnly?: boolean;
+  onGoToEdit?: (id: string) => void;
 }) {
   const studio = useStudio();
   const { project, session, canMutate } = studio;
@@ -28,7 +30,7 @@ export function Timeline({
     : studio.selectedPassageId
       ? [studio.selectedPassageId]
       : [];
-  const unresolved = selectedIds.some(
+  const unresolved = selectedIds.find(
     (id) => !doc.passages.find((p) => p.id === id)?.selected_take_id,
   );
   const insert = (atPlayhead: boolean) =>
@@ -101,24 +103,27 @@ export function Timeline({
             </select>
             {importControl}
           </div>
-          <div className="studio-action-row">
-            <NumberField label="Gap (ms)" value={gap} step={1} max={60000} onCommit={setGap} />
-            <StudioButton
-              disabled={!canMutate || !selectedIds.length || unresolved}
-              onClick={() => insert(true)}
-            >
-              <Plus size={14} /> At playhead
-            </StudioButton>
-            <StudioButton
-              disabled={!canMutate || !selectedIds.length || unresolved}
-              onClick={() => insert(false)}
-            >
-              Append
-            </StudioButton>
-          </div>
+          {!!selectedIds.length && !unresolved && (
+            <div className="studio-action-row">
+              <NumberField label="Gap (ms)" value={gap} step={1} max={60000} onCommit={setGap} />
+              <StudioButton disabled={!canMutate} onClick={() => insert(true)}>
+                <Plus size={14} /> At playhead
+              </StudioButton>
+              <StudioButton disabled={!canMutate} onClick={() => insert(false)}>
+                Append
+              </StudioButton>
+            </div>
+          )}
         </div>
       </div>
-      {unresolved && <p className="studio-note">Choose takes to add them to the arrangement.</p>}
+      {unresolved && (
+        <div className="studio-take-prompt">
+          <p>Choose a take for each selected passage to add it to the timeline.</p>
+          {onGoToEdit && (
+            <StudioButton onClick={() => onGoToEdit(unresolved)}>Choose takes in Edit</StudioButton>
+          )}
+        </div>
+      )}
       <div className="studio-timeline-scroll">
         <div className="studio-ruler">
           <span>TRACK / SOURCE</span>

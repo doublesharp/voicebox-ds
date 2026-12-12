@@ -1,4 +1,4 @@
-import { CheckCircle2, History } from 'lucide-react';
+import { CheckCircle2, History, Plus } from 'lucide-react';
 import { useState, useSyncExternalStore } from 'react';
 import { Textarea } from '@/components/ui/textarea';
 import { useStudio } from './context';
@@ -6,7 +6,15 @@ import type { ReviewSession } from './review-session';
 import { Field, StudioButton } from './ui';
 import { useRevisionDocument } from './useRevisionDocument';
 
-export function Review() {
+export function Review({
+  onCreateCheckpoint,
+  onGoToMix,
+  onDeliver,
+}: {
+  onCreateCheckpoint?: () => void;
+  onGoToMix?: () => void;
+  onDeliver?: () => void;
+}) {
   const studio = useStudio();
   const { project, session, revisionId, setRevisionId } = studio;
   const [restoreConfirm, setRestoreConfirm] = useState(false);
@@ -16,31 +24,52 @@ export function Review() {
   const deliverables = project.deliverables.filter((d) => d.revision_id === revision?.id);
   return (
     <section className="studio-review" aria-label="Local revision review">
-      <p className="studio-eyebrow">A MOMENT WORTH KEEPING</p>
-      <h2>Review with confidence.</h2>
+      <header className="studio-section-title">
+        <h2>Review checkpoints</h2>
+        {project.revisions.length > 0 && onCreateCheckpoint && (
+          <StudioButton
+            disabled={!studio.canMutate || studio.actionBusy}
+            onClick={onCreateCheckpoint}
+          >
+            <Plus size={15} /> New checkpoint
+          </StudioButton>
+        )}
+      </header>
       <p className="studio-note">
-        Review an immutable checkpoint. Local approval stays with this exact revision when the draft
-        changes.
+        Notes and approval stay with the version you review, even after the draft changes.
       </p>
-      <Field label="Review checkpoint">
-        <select
-          value={revisionId}
-          onChange={(e) => {
-            setRevisionId(e.target.value);
-            setRestoreConfirm(false);
-          }}
-        >
-          <option value="">Choose a checkpoint</option>
-          {project.revisions.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.name} · draft {r.project_revision}
-            </option>
-          ))}
-        </select>
-      </Field>
+      {project.revisions.length > 0 && (
+        <Field label="Review checkpoint">
+          <select
+            value={revisionId}
+            onChange={(e) => {
+              setRevisionId(e.target.value);
+              setRestoreConfirm(false);
+            }}
+          >
+            <option value="">Choose a checkpoint</option>
+            {project.revisions.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name} · draft {r.project_revision}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
       {!revision ? (
         <div className="studio-review-empty">
-          Create a named checkpoint in the project header to start your review.
+          <History size={26} aria-hidden="true" />
+          <h3>Save a version to review</h3>
+          <p>Create a checkpoint to keep a copy of the current draft.</p>
+          {onCreateCheckpoint && (
+            <StudioButton
+              primary
+              disabled={!studio.canMutate || studio.actionBusy}
+              onClick={onCreateCheckpoint}
+            >
+              <Plus size={16} /> Create checkpoint
+            </StudioButton>
+          )}
         </div>
       ) : (
         <>
@@ -71,12 +100,25 @@ export function Review() {
             ))}
           </ol>
           <div className="studio-review-deliverables">
-            <h3>Rendered copies of this checkpoint</h3>
-            {!deliverables.length && (
-              <p className="studio-note">
-                Use Deliver to render this checkpoint for an actual-file review.
-              </p>
-            )}
+            <h3>Checkpoint audio</h3>
+            {!deliverables.length &&
+              checkpoint.document &&
+              (checkpoint.document.clips.length ? (
+                <>
+                  <p className="studio-note">
+                    Render this version to listen to the finished audio.
+                  </p>
+                  {onDeliver && <StudioButton onClick={onDeliver}>Open Deliver</StudioButton>}
+                </>
+              ) : (
+                <>
+                  <p className="studio-note">
+                    This version has no audio. Add clips to the draft and save a new checkpoint to
+                    review the mix.
+                  </p>
+                  {onGoToMix && <StudioButton onClick={onGoToMix}>Open mix</StudioButton>}
+                </>
+              ))}
             {deliverables.map((file) => (
               <StudioButton
                 key={file.id}

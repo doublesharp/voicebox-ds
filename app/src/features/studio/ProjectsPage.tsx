@@ -1,5 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
+  BookOpen,
   ChevronRight,
   Ellipsis,
   FileArchive,
@@ -7,6 +8,7 @@ import {
   Plus,
   Search,
   Upload,
+  X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -40,6 +42,7 @@ export function ProjectsPage() {
   const navigate = useNavigate();
   const [projects, setProjects] = useState<StudioProjectSummary[]>([]);
   const [search, setSearch] = useState('');
+  const [sort, setSort] = useState('recent');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -136,9 +139,14 @@ export function ProjectsPage() {
       }
     }
   };
-  const filtered = projects.filter((p) =>
-    `${p.name} ${p.client_label ?? ''}`.toLowerCase().includes(search.toLowerCase()),
-  );
+  const query = search.trim().toLowerCase();
+  const filtered = projects
+    .filter((p) => `${p.name} ${p.client_label ?? ''}`.toLowerCase().includes(query))
+    .sort((a, b) =>
+      sort === 'recent'
+        ? Date.parse(b.updated_at) - Date.parse(a.updated_at)
+        : a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
+    );
   const paragraphs = splitScript(script);
   const projectMenus = (
     <>
@@ -152,7 +160,9 @@ export function ProjectsPage() {
           <DropdownMenuItem onSelect={() => archiveInput.current?.click()}>
             <FileArchive size={15} className="mr-2" /> Project archive…
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setStoryOpen(true)}>Copy from Story…</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setStoryOpen(true)}>
+            <BookOpen size={15} className="mr-2" /> Copy from Story…
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <details className="studio-project-more">
@@ -169,7 +179,10 @@ export function ProjectsPage() {
     <section className="studio studio-projects" aria-label="Studio projects">
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <header className="studio-landing-header">
-          <h1>Projects</h1>
+          <div>
+            <h1>Projects</h1>
+            <p className="studio-note">Write a script, mix audio and review each version.</p>
+          </div>
           <div className="studio-project-actions">
             {!toolbarTarget && projectMenus}
             <DialogTrigger asChild>
@@ -214,7 +227,7 @@ export function ProjectsPage() {
                 maxLength={200}
               />
             </Field>
-            <Field label="Script">
+            <Field label="Script" hint="Leave blank to start with audio or add a script later.">
               <Textarea
                 value={script}
                 onChange={(e) => setScript(e.target.value)}
@@ -233,7 +246,7 @@ export function ProjectsPage() {
               </details>
             )}
             <details className="studio-project-options">
-              <summary>Project settings</summary>
+              <summary>Client and language</summary>
               <div className="studio-field-grid">
                 <Field label="Client / collection">
                   <Input value={label} onChange={(event) => setLabel(event.target.value)} />
@@ -269,6 +282,7 @@ export function ProjectsPage() {
               type="button"
               className="desktop-toolbar-button"
               aria-label="Focus project search"
+              hidden={!projects.length}
               onClick={() => searchInput.current?.focus()}
             >
               <Search size={16} aria-hidden="true" />
@@ -286,64 +300,81 @@ export function ProjectsPage() {
           </div>,
           toolbarTarget,
         )}
-      <div className="studio-project-toolbar">
+      <div className="studio-project-toolbar" hidden={!projects.length}>
         <div className="studio-search">
           <Search size={16} aria-hidden="true" />
           <Input
             ref={searchInput}
             aria-label="Search projects"
-            placeholder="Search projects or clients"
+            placeholder="Project or client"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-        </div>
-        <Dialog open={storyOpen} onOpenChange={setStoryOpen}>
-          <DialogContent className="studio studio-modal" aria-describedby={undefined}>
-            <DialogHeader>
-              <DialogTitle>Copy from Story</DialogTitle>
-            </DialogHeader>
-            <Field label="Story">
-              <select
-                value={storyId}
-                onChange={(event) => setStoryId(event.target.value)}
-                disabled={storiesLoading || busy}
-              >
-                <option value="">{storiesLoading ? 'Loading Stories…' : 'Choose a Story'}</option>
-                {stories.map((story) => (
-                  <option key={story.id} value={story.id}>
-                    {story.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            {!storiesLoading && !stories.length && <p>No Stories yet.</p>}
-            {error && (
-              <p role="alert" className="studio-error">
-                {error}
-              </p>
-            )}
-            <StudioButton
-              primary
-              disabled={!storyId || busy}
-              onClick={() => void openProject(() => client.importStory(storyId))}
+          {search && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              className="studio-icon-button"
+              onClick={() => {
+                setSearch('');
+                searchInput.current?.focus();
+              }}
             >
-              {busy ? 'Importing…' : 'Create studio copy'}
-            </StudioButton>
-          </DialogContent>
-        </Dialog>
-        <input
-          ref={archiveInput}
-          type="file"
-          accept=".zip,application/zip"
-          className="sr-only"
-          aria-label="Import studio archive"
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            event.target.value = '';
-            if (file) void openProject(() => client.importArchive(file));
-          }}
-        />
+              <X size={15} />
+            </button>
+          )}
+        </div>
+        <select aria-label="Sort projects" value={sort} onChange={(e) => setSort(e.target.value)}>
+          <option value="recent">Last updated</option>
+          <option value="name">Name (A–Z)</option>
+        </select>
       </div>
+      <Dialog open={storyOpen} onOpenChange={setStoryOpen}>
+        <DialogContent className="studio studio-modal" aria-describedby={undefined}>
+          <DialogHeader>
+            <DialogTitle>Copy from Story</DialogTitle>
+          </DialogHeader>
+          <Field label="Story">
+            <select
+              value={storyId}
+              onChange={(event) => setStoryId(event.target.value)}
+              disabled={storiesLoading || busy}
+            >
+              <option value="">{storiesLoading ? 'Loading Stories…' : 'Choose a Story'}</option>
+              {stories.map((story) => (
+                <option key={story.id} value={story.id}>
+                  {story.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {!storiesLoading && !stories.length && <p>No Stories yet.</p>}
+          {error && (
+            <p role="alert" className="studio-error">
+              {error}
+            </p>
+          )}
+          <StudioButton
+            primary
+            disabled={!storyId || busy}
+            onClick={() => void openProject(() => client.importStory(storyId))}
+          >
+            {busy ? 'Importing…' : 'Create studio copy'}
+          </StudioButton>
+        </DialogContent>
+      </Dialog>
+      <input
+        ref={archiveInput}
+        type="file"
+        accept=".zip,application/zip"
+        hidden
+        aria-label="Import studio archive"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (file) void openProject(() => client.importArchive(file));
+        }}
+      />
       {error && !createOpen && !storyOpen && (
         <div className="studio-banner" role="alert">
           <span>{error}</span>
@@ -387,9 +418,25 @@ export function ProjectsPage() {
         </div>
       ) : (
         !error && (
-          <output className="studio-project-empty">
-            {search ? 'No matching projects' : 'No projects yet'}
-          </output>
+          <div className="studio-project-empty">
+            <FolderOpen size={30} aria-hidden="true" />
+            <h2>{query ? 'No matching projects' : 'No projects yet'}</h2>
+            {query ? (
+              <output>Try a different project or client name.</output>
+            ) : (
+              <>
+                <p>Start a new project from a script or audio, or bring in existing work.</p>
+                <div className="studio-start-actions">
+                  <StudioButton disabled={busy} onClick={() => setStoryOpen(true)}>
+                    <BookOpen size={16} /> Copy from Story
+                  </StudioButton>
+                  <StudioButton disabled={busy} onClick={() => archiveInput.current?.click()}>
+                    <FileArchive size={16} /> Import archive
+                  </StudioButton>
+                </div>
+              </>
+            )}
+          </div>
         )
       )}
     </section>

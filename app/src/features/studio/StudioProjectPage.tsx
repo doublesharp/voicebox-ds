@@ -1,15 +1,17 @@
 import { Link, useBlocker, useNavigate, useParams } from '@tanstack/react-router';
 import {
+  BookOpen,
   Captions,
   ChevronDown,
   ChevronLeft,
   ChevronUp,
-  Command,
+  Download,
   LayoutPanelLeft,
   List,
   PanelRight,
   Redo2,
   Save,
+  Search,
   Undo2,
 } from 'lucide-react';
 import {
@@ -29,7 +31,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { Hint } from '@/components/ui/Hint';
 import { Input } from '@/components/ui/input';
 import { stopNative } from '@/lib/audio/playbackOwnership';
 import { isCurrentServer } from '@/lib/serverScope';
@@ -44,8 +45,9 @@ import { Deliver } from './Deliver';
 import { Director } from './Director';
 import { clipFrames, isJobActive, toSamples } from './domain';
 import { studioShortcut } from './keyboard';
-import { StudioPlayback } from './playback';
+import { type ProjectTool, ProjectTools, workspaces } from './ProjectTools';
 import { PronunciationPanel } from './PronunciationPanel';
+import { StudioPlayback } from './playback';
 import { Review } from './Review';
 import { ReviewClient } from './review-client';
 import { ReviewSessions } from './review-session';
@@ -59,7 +61,7 @@ import { Field, StudioButton } from './ui';
 import './studio.css';
 import './visuals.css';
 
-type Workspace = 'edit' | 'mix' | 'review';
+type Workspace = (typeof workspaces)[number]['mode'];
 const storage: RecoveryStorage = {
   getItem: (key) => localStorage.getItem(key),
   setItem: (key, value) => localStorage.setItem(key, value),
@@ -146,6 +148,9 @@ function ProjectWorkspace({
   const [outlineVisible, setOutlineVisible] = useState<boolean | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
+  const toolsButton = useRef<HTMLButtonElement>(null);
+  const deliveryButton = useRef<HTMLButtonElement>(null);
+  const dialogOpener = useRef<HTMLElement | null>(null);
   const paletteOpener = useRef<HTMLElement | null>(null);
   const inspectorOpener = useRef<HTMLButtonElement | null>(null);
   const pronunciationOpener = useRef<HTMLButtonElement | null>(null);
@@ -379,7 +384,13 @@ function ProjectWorkspace({
     !project.assets.length &&
     !takeSubmission.request &&
     save.status !== 'recovery';
-  const showOutline = outlineVisible ?? workspace !== 'edit';
+  const hasScript = project.document.passages.length > 0;
+  const canShowOutline = hasScript && workspace !== 'review';
+  const showOutline = canShowOutline && (outlineVisible ?? workspace === 'mix');
+  const showDeliver = !startingEdit || project.revisions.length > 0;
+  const attentionCount = project.jobs.filter((j) =>
+    ['failed', 'interrupted'].includes(j.status),
+  ).length;
   const takeRequestNeedsAttention =
     workspace === 'edit' && !actionBusy && !!(takeSubmission.request || takeSubmission.error);
   const showProjectActions = !startingEdit || project.revision > 0;
@@ -453,6 +464,74 @@ function ProjectWorkspace({
       }}
     />
   );
+  const rememberOpener = () => {
+    dialogOpener.current = document.activeElement as HTMLElement;
+  };
+  const restoreDialogFocus = (event: Event) => {
+    if (!dialogOpener.current) return;
+    event.preventDefault();
+    const target = dialogOpener.current;
+    dialogOpener.current = null;
+    (target.isConnected ? target : toolsButton.current)?.focus();
+  };
+  const createCheckpoint = () => {
+    rememberOpener();
+    setCheckpointOpen(true);
+  };
+  const projectTools: ProjectTool[] = [
+    {
+      label: 'Captions & video',
+      icon: Captions,
+      hint: 'Time captions to a reference video and set scene targets.',
+      run: () => {
+        rememberOpener();
+        setCaptionsOpen(true);
+      },
+    },
+  ];
+  if (pronunciationPassage)
+    projectTools.push({
+      label: 'Pronunciation',
+      icon: BookOpen,
+      hint: 'Preview word replacements and edit the pronunciation dictionary.',
+      run: () => {
+        if (toolsButton.current) openPronunciation(toolsButton.current);
+      },
+    });
+  if (canShowOutline)
+    projectTools.push({
+      label: 'Project outline',
+      icon: List,
+      hint:
+        workspace === 'mix'
+          ? 'Select a script passage to add to the timeline.'
+          : 'Jump to a passage in the script.',
+      run: () => {
+        if (window.matchMedia('(max-width: 1199px)').matches) {
+          rememberOpener();
+          setOutlineOpen(true);
+        } else {
+          setOutlineVisible(true);
+          requestAnimationFrame(() =>
+            shellRef.current?.querySelector<HTMLButtonElement>('.studio-outline button')?.focus(),
+          );
+        }
+      },
+    });
+  projectTools.push({
+    label: 'Create checkpoint',
+    icon: Save,
+    hint: 'Save a named version for review or export.',
+    disabled: !canMutate || checkpointBusy,
+    run: createCheckpoint,
+  });
+  if (showDeliver)
+    projectTools.push({
+      label: 'Deliver',
+      icon: Download,
+      hint: 'Export audio, stems or a project archive.',
+      run: () => deliveryButton.current?.click(),
+    });
   const outline = (
     <div className="studio-outline-content">
       <h3>Outline</h3>
@@ -468,8 +547,11 @@ function ProjectWorkspace({
               const input = shellRef.current?.querySelector(
                 `[aria-label="Passage ${index + 1} text"]`,
               ) as HTMLTextAreaElement | null;
-              input?.focus();
-              input?.scrollIntoView({ block: 'nearest' });
+              if (workspace === 'edit' && input) {
+                if (outlineOpen) dialogOpener.current = input;
+                else input.focus();
+                input.scrollIntoView({ block: 'nearest' });
+              }
             }}
           >
             <span>{String(index + 1).padStart(2, '0')}</span>
@@ -546,14 +628,14 @@ function ProjectWorkspace({
           </div>
           <div className="studio-header-actions">
             {showProjectActions && (
-              <>
+              <div className="studio-history-actions">
                 <StudioButton
                   disabled={!canMutate}
                   onClick={() => void session.command('undo')}
                   title="Undo project command"
                 >
                   <Undo2 size={15} />
-                  <span className="studio-wide-label">Undo</span>
+                  <span className="sr-only">Undo</span>
                 </StudioButton>
                 <StudioButton
                   disabled={!canMutate}
@@ -561,10 +643,27 @@ function ProjectWorkspace({
                   title="Redo project command"
                 >
                   <Redo2 size={15} />
-                  <span className="studio-wide-label">Redo</span>
+                  <span className="sr-only">Redo</span>
                 </StudioButton>
-              </>
+              </div>
             )}
+            <button
+              type="button"
+              ref={toolsButton}
+              className="studio-quiet studio-tools-trigger"
+              aria-label="Project tools"
+              aria-haspopup="dialog"
+              aria-keyshortcuts="Meta+K Control+K"
+              onClick={(event) => {
+                paletteOpener.current = event.currentTarget;
+                setPaletteOpen(true);
+              }}
+            >
+              <Search size={16} aria-hidden="true" />
+              <span className="studio-tools-label">
+                <span className="studio-wide-label">Project </span>tools
+              </span>
+            </button>
             <Dialog
               open={checkpointOpen}
               onOpenChange={(next) => {
@@ -575,20 +674,13 @@ function ProjectWorkspace({
                 setCheckpointOpen(next);
               }}
             >
-              {showProjectActions && (
-                <DialogTrigger asChild>
-                  <button className="studio-quiet" type="button" disabled={!canMutate}>
-                    <Save size={15} />
-                    <span className="studio-wide-label">Checkpoint</span>
-                  </button>
-                </DialogTrigger>
-              )}
               <DialogContent
                 className="studio studio-modal"
                 aria-describedby={undefined}
                 onCloseAutoFocus={(event) => {
                   const resume = resumeDelivery.current;
                   resumeDelivery.current = null;
+                  if (!resume) restoreDialogFocus(event);
                   if (resume) {
                     event.preventDefault();
                     resume();
@@ -666,8 +758,9 @@ function ProjectWorkspace({
                 )}
               </DialogContent>
             </Dialog>
-            {(!startingEdit || project.revisions.length > 0) && (
+            {showDeliver && (
               <Deliver
+                triggerRef={deliveryButton}
                 onCreateCheckpoint={(onSaved) => {
                   resumeDelivery.current = onSaved;
                   setCheckpointOpen(true);
@@ -680,43 +773,27 @@ function ProjectWorkspace({
         </header>
         <div className="studio-workspace-bar">
           <nav className="studio-workspace-tabs" aria-label="Project workspace">
-            {(['edit', 'mix', 'review'] as const).map((mode) => (
-              <Hint
+            {workspaces.map(({ mode, icon: Icon, label, detail, hint }) => (
+              <Link
                 key={mode}
-                content={
-                  { edit: 'Script & takes', mix: 'Arrange & mix', review: 'Review & approve' }[mode]
-                }
+                to="/studio/projects/$projectId/$workspace"
+                params={{ projectId, workspace: mode }}
+                className={workspace === mode ? 'is-active' : ''}
+                data-workspace={mode}
+                aria-current={workspace === mode ? 'page' : undefined}
+                title={hint}
               >
-                <Link
-                  to="/studio/projects/$projectId/$workspace"
-                  params={{ projectId, workspace: mode }}
-                  className={workspace === mode ? 'is-active' : ''}
-                  data-workspace={mode}
-                  aria-current={workspace === mode ? 'page' : undefined}
-                >
-                  {mode[0].toUpperCase() + mode.slice(1)}
-                </Link>
-              </Hint>
+                <Icon size={17} aria-hidden="true" />
+                <span>
+                  {label}
+                  <small>{detail}</small>
+                </span>
+              </Link>
             ))}
           </nav>
-          {project.revisions.length > 0 && (
-            <select
-              className="studio-checkpoint-picker"
-              aria-label="Current checkpoint"
-              value={revisionId}
-              onChange={(event) => setRevisionId(event.target.value)}
-            >
-              <option value="">Checkpoints</option>
-              {project.revisions.map((revision) => (
-                <option key={revision.id} value={revision.id}>
-                  {revision.name}
-                </option>
-              ))}
-            </select>
-          )}
           <div className="studio-action-row studio-workspace-actions">
             <Dialog open={captionsOpen} onOpenChange={setCaptionsOpen}>
-              {!startingEdit && (
+              {workspace === 'mix' && (
                 <DialogTrigger asChild>
                   <button
                     type="button"
@@ -728,7 +805,10 @@ function ProjectWorkspace({
                   </button>
                 </DialogTrigger>
               )}
-              <DialogContent className="studio studio-modal studio-caption-modal">
+              <DialogContent
+                className="studio studio-modal studio-caption-modal"
+                onCloseAutoFocus={restoreDialogFocus}
+              >
                 <DialogHeader>
                   <DialogTitle>Captions &amp; video timing</DialogTitle>
                   <DialogDescription>
@@ -739,93 +819,95 @@ function ProjectWorkspace({
                 <CaptionsPanel />
               </DialogContent>
             </Dialog>
-            {!startingEdit && (
+            {canShowOutline && (
               <>
                 <button
                   type="button"
-                  className="studio-icon-button studio-outline-toggle"
+                  className="studio-quiet studio-outline-toggle"
                   aria-label="Toggle outline"
                   aria-pressed={showOutline}
                   title={showOutline ? 'Hide outline' : 'Show outline'}
                   onClick={() => setOutlineVisible(!showOutline)}
                 >
-                  <LayoutPanelLeft size={17} />
+                  <LayoutPanelLeft size={16} /> Outline
                 </button>
                 <Dialog open={outlineOpen} onOpenChange={setOutlineOpen}>
                   <DialogTrigger asChild>
                     <button
                       type="button"
-                      className="studio-icon-button studio-drawer-toggle"
+                      className="studio-quiet studio-drawer-toggle studio-outline-trigger"
                       aria-label="Open project outline"
                     >
-                      <List size={17} />
+                      <List size={16} /> Outline
                     </button>
                   </DialogTrigger>
-                  <DialogContent className="studio studio-modal">
+                  <DialogContent
+                    className="studio studio-modal"
+                    onCloseAutoFocus={restoreDialogFocus}
+                  >
                     <DialogHeader>
                       <DialogTitle>Project outline</DialogTitle>
-                      <DialogDescription>Passages and cast at a glance.</DialogDescription>
+                      <DialogDescription>
+                        {workspace === 'mix'
+                          ? 'Select a passage for the timeline.'
+                          : 'Jump to a passage in the script.'}
+                      </DialogDescription>
                     </DialogHeader>
                     {outline}
                   </DialogContent>
                 </Dialog>
-                <Dialog open={inspectorOpen} onOpenChange={setInspectorOpen}>
-                  <DialogTrigger asChild>
-                    <button
-                      type="button"
-                      className={`studio-quiet studio-drawer-toggle${takeRequestNeedsAttention ? ' studio-recovery-trigger' : ''}`}
-                    >
-                      <PanelRight size={16} />
-                      {takeRequestNeedsAttention ? 'Review take request' : 'Inspector'}
-                    </button>
-                  </DialogTrigger>
-                  <DialogContent
-                    className={`studio studio-modal${workspace === 'mix' ? '' : ' studio-voice-inspector'}`}
-                    onCloseAutoFocus={(event) => {
-                      if (!inspectorOpener.current) return;
-                      event.preventDefault();
-                      inspectorOpener.current.focus();
-                      inspectorOpener.current = null;
-                    }}
-                  >
-                    <DialogHeader>
-                      <DialogTitle>
-                        {workspace === 'mix' ? 'Mix settings' : 'Voice & takes'}
-                      </DialogTitle>
-                      <DialogDescription className="sr-only">
-                        {workspace === 'mix'
-                          ? 'Settings for the project mix.'
-                          : 'Settings for the selected passage.'}
-                      </DialogDescription>
-                    </DialogHeader>
-                    {workspace === 'mix' ? (
-                      <Mixer showTitle={false} />
-                    ) : (
-                      <>
-                        {selectedClipId && <ClipInspector />}
-                        <Director
-                          showTitle={false}
-                          onCreateVoice={createVoice}
-                          submission={takeSubmission}
-                          onOpenPronunciation={openPronunciation}
-                        />
-                      </>
-                    )}
-                  </DialogContent>
-                </Dialog>
               </>
             )}
-            <button
-              type="button"
-              className="studio-icon-button"
-              aria-label="Open command palette"
-              onClick={(event) => {
-                paletteOpener.current = event.currentTarget;
-                setPaletteOpen(true);
-              }}
-            >
-              <Command size={16} />
-            </button>
+            {!startingEdit && workspace !== 'review' && (
+              <Dialog open={inspectorOpen} onOpenChange={setInspectorOpen}>
+                <DialogTrigger asChild>
+                  <button
+                    type="button"
+                    className={`studio-quiet studio-drawer-toggle${takeRequestNeedsAttention ? ' studio-recovery-trigger' : ''}`}
+                  >
+                    <PanelRight size={16} />
+                    {takeRequestNeedsAttention
+                      ? 'Review request'
+                      : workspace === 'mix'
+                        ? 'Mix settings'
+                        : 'Voice & takes'}
+                  </button>
+                </DialogTrigger>
+                <DialogContent
+                  className={`studio studio-modal${workspace === 'mix' ? '' : ' studio-voice-inspector'}`}
+                  onCloseAutoFocus={(event) => {
+                    if (!inspectorOpener.current) return;
+                    event.preventDefault();
+                    inspectorOpener.current.focus();
+                    inspectorOpener.current = null;
+                  }}
+                >
+                  <DialogHeader>
+                    <DialogTitle>
+                      {workspace === 'mix' ? 'Mix settings' : 'Voice & takes'}
+                    </DialogTitle>
+                    <DialogDescription className="sr-only">
+                      {workspace === 'mix'
+                        ? 'Settings for the project mix.'
+                        : 'Settings for the selected passage.'}
+                    </DialogDescription>
+                  </DialogHeader>
+                  {workspace === 'mix' ? (
+                    <Mixer showTitle={false} />
+                  ) : (
+                    <>
+                      {selectedClipId && <ClipInspector />}
+                      <Director
+                        showTitle={false}
+                        onCreateVoice={createVoice}
+                        submission={takeSubmission}
+                        onOpenPronunciation={openPronunciation}
+                      />
+                    </>
+                  )}
+                </DialogContent>
+              </Dialog>
+            )}
           </div>
         </div>
         {(!save.recoverySaved || ['error', 'conflict', 'recovery'].includes(save.status)) && (
@@ -895,21 +977,41 @@ function ProjectWorkspace({
             <div className="studio-workspace-scroll" hidden={workspace !== 'edit'}>
               <ScriptEditor
                 emptyAction={startingEdit ? <Timeline importOnly /> : undefined}
+                onGoToMix={() => goToWorkspace('mix')}
                 onOpenPronunciation={openPronunciation}
                 onOpenPassageSettings={(id, opener) => {
                   selectPassage(id);
                   if (window.matchMedia?.('(max-width: 1199px)').matches) {
                     inspectorOpener.current = opener;
                     setInspectorOpen(true);
+                  } else {
+                    requestAnimationFrame(() => {
+                      const director = shellRef.current?.querySelector(
+                        '.studio-desktop-inspector .studio-inspector-content',
+                      );
+                      const control = director?.querySelector<HTMLElement>(
+                        'select[aria-label="Passage voice"]:enabled, .studio-generate-box button:enabled',
+                      );
+                      control?.focus();
+                    });
                   }
                 }}
               />
             </div>
             <div className="studio-workspace-scroll" hidden={workspace !== 'mix'}>
-              <Timeline />
+              <Timeline
+                onGoToEdit={(id) => {
+                  selectPassage(id);
+                  goToWorkspace('edit');
+                }}
+              />
             </div>
             <div className="studio-workspace-scroll" hidden={workspace !== 'review'}>
-              <Review />
+              <Review
+                onCreateCheckpoint={createCheckpoint}
+                onGoToMix={() => goToWorkspace('mix')}
+                onDeliver={() => deliveryButton.current?.click()}
+              />
             </div>
             {workspace === 'edit' && !startingEdit && (
               <div className="studio-bottom-timeline">
@@ -946,10 +1048,11 @@ function ProjectWorkspace({
           <details className="studio-jobs-disclosure">
             <summary>
               {activeJobs.length ? `${activeJobs.length} jobs running` : 'Recent jobs'}
-              <span>
-                {project.jobs.filter((j) => ['failed', 'interrupted'].includes(j.status)).length}{' '}
-                need attention
-              </span>
+              {attentionCount > 0 && (
+                <span>
+                  {attentionCount} {attentionCount === 1 ? 'needs' : 'need'} attention
+                </span>
+              )}
             </summary>
             <div className="studio-job-list">
               {project.jobs
@@ -993,7 +1096,9 @@ function ProjectWorkspace({
         {!startingEdit && (
           <StudioTransport
             toggleTransport={toggleTransport}
-            hideWhenIdle={workspace === 'edit' && !hasClips && !showTimeline}
+            hideWhenIdle={
+              !hasClips && (workspace === 'review' || (workspace === 'edit' && !showTimeline))
+            }
           />
         )}
         {pronunciationPassage && (
@@ -1010,72 +1115,58 @@ function ProjectWorkspace({
             }}
           />
         )}
-        <Dialog open={paletteOpen} onOpenChange={setPaletteOpen}>
-          <DialogContent
-            className="studio studio-modal"
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              paletteOpener.current?.focus();
-            }}
-          >
-            <DialogHeader>
-              <DialogTitle>Project commands</DialogTitle>
-              <DialogDescription>
-                Text fields keep their own Space and undo shortcuts. Timeline S, duplicate, and
-                delete require timeline focus.
-              </DialogDescription>
-            </DialogHeader>
-            {(['edit', 'mix', 'review'] as const).map((mode) => (
-              <StudioButton
-                key={mode}
-                onClick={() => {
-                  setPaletteOpen(false);
-                  void navigate({
-                    to: '/studio/projects/$projectId/$workspace',
-                    params: { projectId, workspace: mode },
-                  });
-                }}
-              >
-                Open {mode}
-              </StudioButton>
-            ))}
-            {startingEdit && (
-              <StudioButton
-                onClick={() => {
-                  setPaletteOpen(false);
-                  setCaptionsOpen(true);
-                }}
-              >
-                Captions &amp; video
-              </StudioButton>
-            )}
-            <StudioButton
-              onClick={() => {
-                setPaletteOpen(false);
-                setCheckpointOpen(true);
-              }}
-            >
-              Create checkpoint
-            </StudioButton>
-            <StudioButton
-              onClick={() => {
-                setPaletteOpen(false);
-                setLayout({
-                  edit: { outline: 190, inspector: 300 },
-                  mix: { outline: 190, inspector: 280 },
-                  review: { outline: 190, inspector: 280 },
-                });
-                try {
-                  localStorage.removeItem('voicebox-studio:layout');
-                } catch {
-                  /* Defaults still apply in memory. */
-                }
-              }}
-            >
-              Reset layout
-            </StudioButton>
-          </DialogContent>
-        </Dialog>
+        <ProjectTools
+          open={paletteOpen}
+          onOpenChange={setPaletteOpen}
+          restoreFocus={() => paletteOpener.current?.focus()}
+          groups={[
+            { title: 'Project', items: projectTools },
+            {
+              title: 'Workspaces',
+              items: workspaces.map(({ mode, icon, label, hint }) => ({
+                icon,
+                label,
+                hint,
+                run: () => goToWorkspace(mode),
+              })),
+            },
+            ...(showProjectActions
+              ? [
+                  {
+                    title: 'History',
+                    items: [
+                      {
+                        label: 'Undo',
+                        icon: Undo2,
+                        hint: 'Undo the last project change.',
+                        disabled: !canMutate,
+                        run: () => void session.command('undo'),
+                      },
+                      {
+                        label: 'Redo',
+                        icon: Redo2,
+                        hint: 'Reapply the last undone change.',
+                        disabled: !canMutate,
+                        run: () => void session.command('redo'),
+                      },
+                    ],
+                  },
+                ]
+              : []),
+          ]}
+          resetLayout={() => {
+            setLayout({
+              edit: { outline: 190, inspector: 300 },
+              mix: { outline: 190, inspector: 280 },
+              review: { outline: 190, inspector: 280 },
+            });
+            try {
+              localStorage.removeItem('voicebox-studio:layout');
+            } catch {
+              /* Defaults still apply in memory. */
+            }
+          }}
+        />
       </section>
     </StudioContext.Provider>
   );
