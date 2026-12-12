@@ -58,8 +58,13 @@ import {
   useHistory,
   useImportGeneration,
 } from '@/lib/hooks/useHistory';
+import {
+  currentServerScope,
+  isCurrentServer,
+  requireCurrentServer,
+  type ServerScope,
+} from '@/lib/serverScope';
 import { cn } from '@/lib/utils/cn';
-import { currentServerScope, isCurrentServer, requireCurrentServer, type ServerScope } from '@/lib/serverScope';
 import { formatDate, formatDuration, formatEngineName } from '@/lib/utils/format';
 import { useGenerationStore } from '@/stores/generationStore';
 import { usePlayerStore } from '@/stores/playerStore';
@@ -69,9 +74,11 @@ import { HistoryPlaybackState, useHistoryWindow } from './historyWindow';
 export function HistoryTable({
   embedded = false,
   headingId,
+  onReuseScript,
 }: {
   embedded?: boolean;
   headingId?: string;
+  onReuseScript?: (text: string, trigger: HTMLButtonElement) => void;
 }) {
   const { t } = useTranslation();
   const transcriptIdPrefix = useId();
@@ -87,9 +94,11 @@ export function HistoryTable({
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [generationToDelete, setGenerationToDelete] = useState<{ id: string; name: string; scope: ServerScope } | null>(
-    null,
-  );
+  const [generationToDelete, setGenerationToDelete] = useState<{
+    id: string;
+    name: string;
+    scope: ServerScope;
+  } | null>(null);
   const [effectsDialogOpen, setEffectsDialogOpen] = useState(false);
   const [effectsTargetId, setEffectsTargetId] = useState<string | null>(null);
   const [effectsTargetScope, setEffectsTargetScope] = useState<ServerScope | null>(null);
@@ -100,7 +109,10 @@ export function HistoryTable({
   const [effectsChain, setEffectsChain] = useState<EffectConfig[]>([]);
   const [applyingEffects, setApplyingEffects] = useState(false);
   const [editingVersion, setEditingVersion] = useState<GenerationVersionResponse | null>(null);
-  const [versionToDelete, setVersionToDelete] = useState<{ version: GenerationVersionResponse; scope: ServerScope } | null>(null);
+  const [versionToDelete, setVersionToDelete] = useState<{
+    version: GenerationVersionResponse;
+    scope: ServerScope;
+  } | null>(null);
   const [deletingVersion, setDeletingVersion] = useState(false);
   const [clearFailedDialogOpen, setClearFailedDialogOpen] = useState(false);
   const [clearFailedScope, setClearFailedScope] = useState<ServerScope | null>(null);
@@ -317,7 +329,10 @@ export function HistoryTable({
 
   const handleDeleteConfirm = () => {
     if (generationToDelete && isCurrentServer(generationToDelete.scope)) {
-      deleteGeneration.mutate({ generationId: generationToDelete.id, scope: generationToDelete.scope });
+      deleteGeneration.mutate({
+        generationId: generationToDelete.id,
+        scope: generationToDelete.scope,
+      });
       setDeleteDialogOpen(false);
       setGenerationToDelete(null);
     }
@@ -621,9 +636,9 @@ export function HistoryTable({
   ]);
 
   const header = embedded && (
-    <header className="mb-3 flex items-center justify-between gap-2">
-      <h2 id={headingId} className="text-sm font-semibold">
-        Recent takes
+    <header className="mb-4 flex items-center gap-2">
+      <h2 id={headingId} className="text-base font-semibold">
+        {t('history.recent')}
       </h2>
       {allHistory.length > 0 && (
         <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground tabular-nums">
@@ -682,7 +697,15 @@ export function HistoryTable({
               : 'text-center py-12 pt-4 lg:pt-12 px-5 border-2 border-dashed mb-5 border-muted rounded-md text-muted-foreground flex-1 flex items-start lg:items-center justify-center'
           }
         >
-          {t('history.empty')}
+          {embedded ? (
+            <>
+              <AudioLines className="mx-auto mb-3 size-6" aria-hidden="true" />
+              <p className="mb-1 font-medium text-foreground">{t('history.empty')}</p>
+              <p>{t('history.emptyHint')}</p>
+            </>
+          ) : (
+            t('history.empty')
+          )}
         </div>
       ) : (
         <>
@@ -727,14 +750,20 @@ export function HistoryTable({
                 const isLongText = gen.text.length > 260 || gen.text.split('\n').length > 4;
                 const isTextExpanded = expandedTextIds.has(gen.id);
                 const isCancelling =
-                  cancelGeneration.isPending && cancelGeneration.variables?.generationId === gen.id &&
+                  cancelGeneration.isPending &&
+                  cancelGeneration.variables?.generationId === gen.id &&
                   isCurrentServer(cancelGeneration.variables.scope);
                 return (
                   <div
                     key={gen.id}
                     ref={(node) => virtual.measure(gen.id, node)}
                     data-history-row={gen.id}
-                    style={{ position: 'absolute', top, width: '100%', paddingBottom: 8 }}
+                    style={{
+                      position: 'absolute',
+                      top,
+                      width: '100%',
+                      paddingBottom: embedded ? 12 : 8,
+                    }}
                     onFocusCapture={() => setFocusedRow(gen.id)}
                     onBlurCapture={(event) => {
                       if (!event.currentTarget.contains(event.relatedTarget as Node | null))
@@ -746,6 +775,7 @@ export function HistoryTable({
                         <div
                           className={cn(
                             'border rounded-lg transition-colors text-left w-full overflow-hidden',
+                            embedded && 'rounded-xl',
                             isSelected
                               ? 'border-accent/60 bg-muted/60'
                               : 'border-border/70 hover:border-border',
@@ -762,7 +792,7 @@ export function HistoryTable({
                             tabIndex={isPlayable ? 0 : undefined}
                             className={cn(
                               'w-full px-3.5 pt-3 pb-2 outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset',
-                              embedded && 'px-3 py-2.5',
+                              embedded && 'px-3.5 pt-3.5 pb-2',
                               isPlayable && 'hover:bg-muted/40 cursor-pointer',
                             )}
                             aria-label={
@@ -799,12 +829,21 @@ export function HistoryTable({
                               }
                             }}
                           >
+                            {embedded && (
+                              <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                                <span className="truncate text-sm font-semibold">
+                                  {gen.profile_name}
+                                </span>
+                                <span className="text-xs text-muted-foreground">
+                                  {formatDate(gen.created_at)}
+                                </span>
+                              </div>
+                            )}
                             <p
                               data-history-transcript
                               id={`${transcriptIdPrefix}-${gen.id}`}
                               className={cn(
                                 'w-full text-sm leading-relaxed text-foreground whitespace-pre-wrap break-words select-text',
-                                embedded && 'leading-snug',
                                 !isTextExpanded && isLongText && 'line-clamp-4',
                               )}
                             >
@@ -812,23 +851,25 @@ export function HistoryTable({
                             </p>
                           </div>
 
-                          {/* Compact footer: metadata on left, horizontal action row on right */}
                           <div
                             className={cn(
                               'flex items-center justify-between gap-2 px-3.5 pb-2.5 pt-0.5',
-                              embedded && 'flex-wrap gap-y-1 px-3 pb-2',
+                              embedded && 'flex-col items-stretch gap-3 pb-3',
                             )}
                           >
                             <div
                               className={cn(
                                 'flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground',
-                                embedded && 'min-w-[min(100%,8rem)] flex-1 gap-y-0.5',
                               )}
                             >
-                              <span className="font-medium text-foreground/80 truncate max-w-[160px]">
-                                {gen.profile_name}
-                              </span>
-                              <span aria-hidden="true">·</span>
+                              {!embedded && (
+                                <>
+                                  <span className="font-medium text-foreground/80 truncate max-w-[160px]">
+                                    {gen.profile_name}
+                                  </span>
+                                  <span aria-hidden="true">·</span>
+                                </>
+                              )}
                               <span>{formatEngineName(gen.engine, gen.model_size)}</span>
                               <span aria-hidden="true">·</span>
                               <span className="tabular-nums">
@@ -840,8 +881,12 @@ export function HistoryTable({
                                       : 'Generating...'
                                     : formatDuration(gen.duration ?? 0)}
                               </span>
-                              <span aria-hidden="true">·</span>
-                              <span>{formatDate(gen.created_at)}</span>
+                              {!embedded && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span>{formatDate(gen.created_at)}</span>
+                                </>
+                              )}
                               {isCurrentlyPlaying && (
                                 <span className="inline-flex items-center rounded-full bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-accent">
                                   Playing
@@ -861,7 +906,8 @@ export function HistoryTable({
                             <div
                               className={cn(
                                 'shrink-0 flex items-center gap-0.5',
-                                embedded && 'ml-auto',
+                                embedded &&
+                                  '@container flex-wrap gap-1 [&_.ui-button]:min-h-9 [&_.ui-button]:min-w-9',
                               )}
                             >
                               {isPlayable && (
@@ -873,6 +919,8 @@ export function HistoryTable({
                                     size="icon"
                                     className={cn(
                                       'h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-muted',
+                                      embedded &&
+                                        'rounded-full bg-accent/10 text-accent hover:bg-accent/20 hover:text-accent',
                                       isCurrentlyPlaying && 'text-accent hover:text-accent',
                                     )}
                                     aria-label={
@@ -884,6 +932,18 @@ export function HistoryTable({
                                   </Button>
                                 </Hint>
                               )}
+                              {onReuseScript && !isGenerating && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-auto gap-1.5 whitespace-normal px-2 py-1 text-[13px] @max-[15rem]:px-1 @max-[15rem]:text-xs"
+                                  onClick={(event) => onReuseScript(gen.text, event.currentTarget)}
+                                >
+                                  <Pencil className="@max-[15rem]:hidden" aria-hidden="true" />
+                                  {t('history.reuseScript')}
+                                </Button>
+                              )}
+                              {embedded && <span className="flex-1" />}
                               <Hint content={gen.is_favorited ? 'Remove favorite' : 'Favorite'}>
                                 <Button
                                   variant="ghost"
@@ -908,7 +968,8 @@ export function HistoryTable({
                                     size="sm"
                                     className={cn(
                                       'h-7 px-1.5 gap-1 text-xs tabular-nums text-muted-foreground hover:text-foreground hover:bg-muted',
-                                      isVersionsExpanded && 'text-accent hover:text-accent bg-accent/10',
+                                      isVersionsExpanded &&
+                                        'text-accent hover:text-accent bg-accent/10',
                                     )}
                                     aria-label="Toggle versions"
                                     onClick={() =>
@@ -956,7 +1017,12 @@ export function HistoryTable({
                                   className="h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-muted"
                                   aria-label="Cancel generation"
                                   disabled={isCancelling}
-                                  onClick={() => cancelGeneration.mutate({ generationId: gen.id, scope: currentServerScope() })}
+                                  onClick={() =>
+                                    cancelGeneration.mutate({
+                                      generationId: gen.id,
+                                      scope: currentServerScope(),
+                                    })
+                                  }
                                 >
                                   {isCancelling ? (
                                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1145,7 +1211,12 @@ export function HistoryTable({
                                                     hasDerivedVersions ||
                                                     (gen.versions?.length ?? 0) <= 1
                                                   }
-                                                  onSelect={() => setVersionToDelete({ version: v, scope: currentServerScope() })}
+                                                  onSelect={() =>
+                                                    setVersionToDelete({
+                                                      version: v,
+                                                      scope: currentServerScope(),
+                                                    })
+                                                  }
                                                 >
                                                   <Trash2 className="mr-2 h-4 w-4" />
                                                   {t('history.versions.delete')}

@@ -716,6 +716,12 @@
     }
   },
   "history": {
+    "recent": "Prises récentes",
+    "reuseScript": "Réutiliser le texte",
+    "replaceTitle": "Remplacer votre texte ?",
+    "replaceBody": "Le texte de cette prise remplacera votre brouillon. La voix et les réglages resteront inchangés.",
+    "replaceAction": "Remplacer le texte",
+    "emptyHint": "Générez un enregistrement pour le retrouver ici. Les aperçus ne sont pas enregistrés.",
     "empty": "Encore aucune génération vocale…",
     "actions": {
       "menu": "Actions",
@@ -767,6 +773,12 @@
     }
   },
   "generation": {
+    "voiceLabel": "Voix",
+    "scriptLabel": "Texte",
+    "engineLabel": "Moteur",
+    "languageLabel": "Langue",
+    "effectsLabel": "Effets",
+    "characters": "Caractères · {{length}}",
     "placeholder": {
       "storyWithEffects": "Générer de la parole pour \"{{name}}\"… (tapez / pour les effets)",
       "story": "Générer de la parole pour \"{{name}}\"…",

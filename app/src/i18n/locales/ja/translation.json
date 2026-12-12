@@ -716,6 +716,12 @@
     }
   },
   "history": {
+    "recent": "最近のテイク",
+    "reuseScript": "原稿を再利用",
+    "replaceTitle": "原稿を置き換えますか？",
+    "replaceBody": "下書きをこのテイクの原稿で置き換えます。現在の音声と設定は変更されません。",
+    "replaceAction": "原稿を置き換える",
+    "emptyHint": "生成した音声はここに保存されます。プレビューは保存されません。",
     "empty": "音声生成はまだありません…",
     "actions": {
       "menu": "操作",
@@ -767,6 +773,12 @@
     }
   },
   "generation": {
+    "voiceLabel": "音声",
+    "scriptLabel": "原稿",
+    "engineLabel": "エンジン",
+    "languageLabel": "言語",
+    "effectsLabel": "エフェクト",
+    "characters": "{{length}} 文字",
     "placeholder": {
       "storyWithEffects": "「{{name}}」用の音声を生成…(エフェクトは / を入力)",
       "story": "「{{name}}」用の音声を生成…",

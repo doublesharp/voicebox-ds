@@ -716,6 +716,12 @@
     }
   },
   "history": {
+    "recent": "最近產生的音訊",
+    "reuseScript": "重用文稿",
+    "replaceTitle": "取代目前的文稿？",
+    "replaceBody": "此音訊的文稿將取代你的草稿。目前的聲音和設定會保留。",
+    "replaceAction": "取代文稿",
+    "emptyHint": "產生的語音會儲存在這裡。試聽內容不會儲存。",
     "empty": "尚無語音生成…",
     "actions": {
       "menu": "操作",
@@ -767,6 +773,12 @@
     }
   },
   "generation": {
+    "voiceLabel": "聲音",
+    "scriptLabel": "文稿",
+    "engineLabel": "引擎",
+    "languageLabel": "語言",
+    "effectsLabel": "效果",
+    "characters": "{{length}} 個字元",
     "placeholder": {
       "storyWithEffects": "為 \"{{name}}\" 生成語音… (輸入 / 使用效果)",
       "story": "為 \"{{name}}\" 生成語音…",

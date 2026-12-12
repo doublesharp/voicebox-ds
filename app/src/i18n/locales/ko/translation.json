@@ -716,6 +716,12 @@
     }
   },
   "history": {
+    "recent": "최근 테이크",
+    "reuseScript": "대본 재사용",
+    "replaceTitle": "대본을 바꿀까요?",
+    "replaceBody": "작성 중인 대본이 이 테이크의 대본으로 바뀝니다. 현재 목소리와 설정은 그대로 유지됩니다.",
+    "replaceAction": "대본 바꾸기",
+    "emptyHint": "음성을 생성하면 여기에 저장됩니다. 미리 듣기는 저장되지 않습니다.",
     "empty": "아직 생성된 음성이 없습니다…",
     "actions": {
       "menu": "작업",
@@ -767,6 +773,12 @@
     }
   },
   "generation": {
+    "voiceLabel": "목소리",
+    "scriptLabel": "대본",
+    "engineLabel": "엔진",
+    "languageLabel": "언어",
+    "effectsLabel": "효과",
+    "characters": "{{length}}자",
     "placeholder": {
       "storyWithEffects": "\"{{name}}\"의 음성 생성… (/를 입력하면 효과)",
       "story": "\"{{name}}\"의 음성 생성…",

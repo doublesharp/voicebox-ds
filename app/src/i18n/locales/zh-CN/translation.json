@@ -716,6 +716,12 @@
     }
   },
   "history": {
+    "recent": "最近生成的音频",
+    "reuseScript": "复用文稿",
+    "replaceTitle": "替换当前文稿？",
+    "replaceBody": "此音频的文稿将替换你的草稿。当前声音和设置保持不变。",
+    "replaceAction": "替换文稿",
+    "emptyHint": "生成的语音会保存在这里。试听内容不会保存。",
     "empty": "暂无语音生成…",
     "actions": {
       "menu": "操作",
@@ -767,6 +773,12 @@
     }
   },
   "generation": {
+    "voiceLabel": "声音",
+    "scriptLabel": "文稿",
+    "engineLabel": "引擎",
+    "languageLabel": "语言",
+    "effectsLabel": "效果",
+    "characters": "{{length}} 个字符",
     "placeholder": {
       "storyWithEffects": "为 \"{{name}}\" 生成语音… (输入 / 使用效果)",
       "story": "为 \"{{name}}\" 生成语音…",

@@ -716,6 +716,12 @@
     }
   },
   "history": {
+    "recent": "Tomas recientes",
+    "reuseScript": "Reutilizar guion",
+    "replaceTitle": "¿Reemplazar el guion?",
+    "replaceBody": "El texto de esta toma reemplazará tu borrador. Se conservarán la voz y los ajustes actuales.",
+    "replaceAction": "Reemplazar guion",
+    "emptyHint": "Genera voz para guardar una toma aquí. Las vistas previas no se guardan.",
     "empty": "Aún no hay generaciones de voz…",
     "actions": {
       "menu": "Acciones",
@@ -767,6 +773,12 @@
     }
   },
   "generation": {
+    "voiceLabel": "Voz",
+    "scriptLabel": "Guion",
+    "engineLabel": "Motor",
+    "languageLabel": "Idioma",
+    "effectsLabel": "Efectos",
+    "characters": "Caracteres · {{length}}",
     "placeholder": {
       "storyWithEffects": "Genera voz para \"{{name}}\"… (escribe / para efectos)",
       "story": "Genera voz para \"{{name}}\"…",

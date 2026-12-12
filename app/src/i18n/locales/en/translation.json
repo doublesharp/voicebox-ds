@@ -716,6 +716,12 @@
     }
   },
   "history": {
+    "recent": "Recent takes",
+    "reuseScript": "Reuse script",
+    "replaceTitle": "Replace your script?",
+    "replaceBody": "This will replace your draft with the text from this take. Your voice and settings will stay the same.",
+    "replaceAction": "Replace script",
+    "emptyHint": "Generate speech to save a take here. Previews aren’t saved.",
     "empty": "No takes yet",
     "actions": {
       "menu": "Actions",
@@ -767,6 +773,12 @@
     }
   },
   "generation": {
+    "voiceLabel": "Voice",
+    "scriptLabel": "Script",
+    "engineLabel": "Engine",
+    "languageLabel": "Language",
+    "effectsLabel": "Effects",
+    "characters": "Characters · {{length}}",
     "placeholder": {
       "storyWithEffects": "Generate speech for \"{{name}}\"… (type / for effects)",
       "story": "Generate speech for \"{{name}}\"…",

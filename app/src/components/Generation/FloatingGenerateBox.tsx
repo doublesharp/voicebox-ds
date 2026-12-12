@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useMatchRoute } from '@tanstack/react-router';
 import { Dices, Headphones, Loader2, SlidersHorizontal, Sparkles, Wand2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import {
@@ -38,14 +38,14 @@ import { engineSupportsInstruct } from '@/lib/constants/engines';
 import { getLanguageOptionsForEngine, type LanguageCode } from '@/lib/constants/languages';
 import { getTtsModelOption } from '@/lib/constants/ttsModels';
 import { type GenerationFormValues, useGenerationForm } from '@/lib/hooks/useGenerationForm';
+import { useProfile, useProfiles } from '@/lib/hooks/useProfiles';
+import { useStory } from '@/lib/hooks/useStories';
 import {
   currentServerScope,
   isCurrentServer,
   requireCurrentServer,
   type ServerScope,
 } from '@/lib/serverScope';
-import { useProfile, useProfiles } from '@/lib/hooks/useProfiles';
-import { useStory } from '@/lib/hooks/useStories';
 import { cn } from '@/lib/utils/cn';
 import { useGenerationDraftStore } from '@/stores/generationDraftStore';
 import { useGenerationStore } from '@/stores/generationStore';
@@ -60,11 +60,13 @@ import { SpeechSettings } from './SpeechSettings';
 interface FloatingGenerateBoxProps {
   layout?: 'docked' | 'floating';
   showVoiceSelector?: boolean;
+  editScriptRef?: Ref<(text: string) => void>;
 }
 
 export function FloatingGenerateBox({
   layout = 'floating',
   showVoiceSelector = false,
+  editScriptRef,
 }: FloatingGenerateBoxProps) {
   const { t } = useTranslation();
   const floating = layout === 'floating';
@@ -202,6 +204,12 @@ export function FloatingGenerateBox({
         throw new Error('The selected effect preset is unavailable. Choose another preset.');
       return preset.effects_chain;
     },
+  });
+
+  useImperativeHandle(editScriptRef, () => (text) => {
+    if (preview.active) void preview.stop();
+    form.setValue('text', text, { shouldDirty: true, shouldValidate: true });
+    form.setFocus('text');
   });
 
   // Click away handler to collapse the box
@@ -383,6 +391,10 @@ export function FloatingGenerateBox({
   }, [isExpanded, layout]);
 
   async function onSubmit(data: GenerationFormValues, scope: ServerScope, profileRevision: number) {
+    if (!data.text.trim()) {
+      form.setFocus('text');
+      return;
+    }
     await preview.stop();
     if (!isCurrentServer(scope)) {
       toast({
@@ -425,7 +437,13 @@ export function FloatingGenerateBox({
     voiceReady &&
     delivery !== 'custom' &&
     (!!savedDelivery || delivery !== 'natural' || polishing);
-  const triggerClass = 'h-9 w-full rounded-lg text-sm';
+  const triggerClass = cn(
+    'w-full rounded-lg text-sm',
+    floating
+      ? 'h-9'
+      : 'h-auto min-h-10 text-left [&>span]:min-w-0 [&>span]:line-clamp-none [&>span]:whitespace-normal [&>span]:break-words @max-[18rem]:gap-1 @max-[18rem]:px-2',
+  );
+  const labelClass = floating ? 'block' : 'block text-[13px] text-foreground';
 
   function changeDelivery(preset: DeliveryPreset) {
     if (preview.active) void preview.stop();
@@ -497,7 +515,7 @@ export function FloatingGenerateBox({
         className={
           floating
             ? 'rounded-[10px] border border-border/60 bg-background p-4 shadow-xl'
-            : 'rounded-xl border border-border/70 bg-card p-3 shadow-xs sm:p-4'
+            : 'rounded-2xl border border-border/70 bg-card p-4 shadow-xs sm:p-5 xl:p-6'
         }
       >
         <Form {...form}>
@@ -520,18 +538,18 @@ export function FloatingGenerateBox({
                 event.currentTarget.requestSubmit();
               }
             }}
-            className="space-y-3"
+            className={floating ? 'space-y-3' : 'space-y-4 @md:space-y-5'}
           >
             {(showVoiceSelector || !floating) && (
-              <div className="space-y-1">
-                <Label htmlFor="generate-voice" className="block">
-                  Voice
+              <div className="space-y-1.5">
+                <Label htmlFor="generate-voice" className={labelClass}>
+                  {t('generation.voiceLabel')}
                 </Label>
                 <Select
                   value={selectedProfileId || ''}
                   onValueChange={(value) => setSelectedProfileId(value || null)}
                 >
-                  <SelectTrigger id="generate-voice" className={triggerClass} aria-label="Voice">
+                  <SelectTrigger id="generate-voice" className={triggerClass}>
                     <SelectValue placeholder={t('generation.voiceSelector.placeholder')} />
                   </SelectTrigger>
                   <SelectContent side={floating ? 'top' : undefined}>
@@ -550,7 +568,7 @@ export function FloatingGenerateBox({
                 <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-2">
                   {showDelivery && (
                     <div className="flex items-center gap-1.5">
-                      <span id="generate-delivery" className="text-xs font-medium">
+                      <span id="generate-delivery" className="text-[13px] font-medium">
                         {t('generation.delivery.label')}
                       </span>
                       {delivery === 'custom' && (
@@ -580,7 +598,7 @@ export function FloatingGenerateBox({
                 {showDelivery && (
                   <fieldset
                     aria-labelledby="generate-delivery"
-                    className="grid min-w-0 grid-cols-3 gap-1 rounded-lg border border-border/60 bg-muted/25 p-0.5"
+                    className="grid min-w-0 grid-cols-3 gap-1 rounded-xl border border-border/60 bg-muted/25 p-1"
                   >
                     {DELIVERY_PRESETS.map((preset) => (
                       <Button
@@ -588,7 +606,7 @@ export function FloatingGenerateBox({
                         size="sm"
                         variant={delivery === preset ? 'secondary' : 'ghost'}
                         aria-pressed={delivery === preset}
-                        className="h-auto min-h-8 whitespace-normal px-1.5 py-1 aria-pressed:bg-accent/15 aria-pressed:text-foreground"
+                        className="h-auto min-h-9 whitespace-normal px-1.5 py-1 text-[13px] aria-pressed:bg-accent/15 aria-pressed:text-foreground aria-pressed:shadow-xs"
                         onClick={() => changeDelivery(preset)}
                       >
                         {t(`generation.delivery.${preset}`)}
@@ -602,14 +620,22 @@ export function FloatingGenerateBox({
               control={form.control}
               name="text"
               render={({ field }) => (
-                <FormItem className="space-y-1">
-                  <FormLabel className="block">Script</FormLabel>
+                <FormItem>
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                    <FormLabel className={labelClass}>{t('generation.scriptLabel')}</FormLabel>
+                    {!floating && (
+                      <span className="text-xs tabular-nums text-muted-foreground">
+                        {t('generation.characters', { length: script.length.toLocaleString() })}
+                      </span>
+                    )}
+                  </div>
                   <FormControl>
                     {engine === 'chatterbox_turbo' ? (
                       <ParalinguisticInput
                         ref={(input) => {
                           // The rich editor exposes its contenteditable through its imperative ref.
-                          input?.element?.setAttribute('aria-label', 'Script');
+                          input?.element?.setAttribute('aria-label', t('generation.scriptLabel'));
+                          field.ref(input?.element);
                         }}
                         value={field.value}
                         onChange={field.onChange}
@@ -624,7 +650,8 @@ export function FloatingGenerateBox({
                         }
                         className={cn(
                           'w-full rounded-lg border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                          !floating && 'min-h-24 @md:min-h-40',
+                          !floating &&
+                            'min-h-32 text-base leading-6 @md:min-h-48 @md:leading-relaxed',
                         )}
                         style={{
                           minHeight: floating ? (expanded ? '100px' : '36px') : undefined,
@@ -638,7 +665,7 @@ export function FloatingGenerateBox({
                     ) : (
                       <Textarea
                         {...field}
-                        aria-label="Script"
+                        aria-label={t('generation.scriptLabel')}
                         ref={(node: HTMLTextAreaElement | null) => {
                           textareaRef.current = node;
                           field.ref(node);
@@ -652,7 +679,8 @@ export function FloatingGenerateBox({
                         }
                         className={cn(
                           'w-full resize-y rounded-lg bg-background text-sm',
-                          !floating && 'min-h-24 @md:min-h-40',
+                          !floating &&
+                            'min-h-32 px-3 py-3 text-base leading-6 placeholder:text-muted-foreground @md:min-h-48 @md:px-4 @md:leading-relaxed',
                         )}
                         style={{
                           minHeight: floating ? (expanded ? '100px' : '36px') : undefined,
@@ -673,15 +701,15 @@ export function FloatingGenerateBox({
                 'grid grid-cols-2 gap-x-2 gap-y-2.5',
                 floating
                   ? 'sm:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)_minmax(0,1.15fr)]'
-                  : '@md:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)_minmax(0,1.15fr)]',
+                  : 'gap-3 @lg:grid-cols-[minmax(0,1.45fr)_minmax(0,0.9fr)_minmax(0,1.1fr)]',
               )}
             >
               <FormField
                 control={form.control}
                 name="engine"
                 render={() => (
-                  <FormItem className="space-y-1">
-                    <FormLabel className="block">Engine</FormLabel>
+                  <FormItem className={floating ? 'space-y-1' : 'col-span-2 @lg:col-span-1'}>
+                    <FormLabel className={labelClass}>{t('generation.engineLabel')}</FormLabel>
                     <EngineModelSelector
                       form={form}
                       selectedProfile={voiceReady ? selectedProfile : null}
@@ -693,8 +721,8 @@ export function FloatingGenerateBox({
                 control={form.control}
                 name="language"
                 render={({ field }) => (
-                  <FormItem className="space-y-1">
-                    <FormLabel className="block">Language</FormLabel>
+                  <FormItem>
+                    <FormLabel className={labelClass}>{t('generation.languageLabel')}</FormLabel>
                     <Select onValueChange={field.onChange} value={field.value}>
                       <FormControl>
                         <SelectTrigger className={triggerClass}>
@@ -713,14 +741,9 @@ export function FloatingGenerateBox({
                   </FormItem>
                 )}
               />
-              <div
-                className={cn(
-                  'col-span-2 min-w-0 space-y-1',
-                  floating ? 'sm:col-span-1' : '@md:col-span-1',
-                )}
-              >
-                <Label htmlFor="generate-effects" className="block">
-                  Effects
+              <div className={cn('min-w-0 space-y-1.5', floating && 'col-span-2 sm:col-span-1')}>
+                <Label htmlFor="generate-effects" className={labelClass}>
+                  {t('generation.effectsLabel')}
                 </Label>
                 <Select
                   value={(polishing ? voiceoverPreset.id : selectedPresetId) || 'none'}
@@ -730,11 +753,7 @@ export function FloatingGenerateBox({
                     setSelectedPresetId(value === 'none' ? null : value, value !== '_profile');
                   }}
                 >
-                  <SelectTrigger
-                    id="generate-effects"
-                    className={triggerClass}
-                    aria-label="Effects"
-                  >
+                  <SelectTrigger id="generate-effects" className={triggerClass}>
                     <SelectValue placeholder={t('generation.effects.none')} />
                   </SelectTrigger>
                   <SelectContent side={floating ? 'top' : undefined}>
@@ -781,7 +800,7 @@ export function FloatingGenerateBox({
               className={
                 floating
                   ? 'flex flex-wrap items-center justify-between gap-3'
-                  : 'grid items-center gap-2.5 border-t border-border/70 pt-2.5 @min-[35rem]:flex @min-[35rem]:flex-wrap @min-[35rem]:justify-between'
+                  : 'grid items-center gap-3 border-t border-border/70 pt-4 @min-[35rem]:flex @min-[35rem]:flex-wrap @min-[35rem]:justify-between @md:pt-5'
               }
             >
               <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -920,7 +939,7 @@ export function FloatingGenerateBox({
               <div
                 data-generation-actions
                 className={cn(
-                  'ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5',
+                  'ml-auto flex max-w-full flex-wrap items-center justify-end gap-2',
                   !floating &&
                     'w-full [&>.app-hint-anchor]:w-full @md:w-auto @md:[&>.app-hint-anchor]:w-auto',
                 )}
@@ -1017,10 +1036,11 @@ export function FloatingGenerateBox({
                 <Hint content="Command or Control + Enter">
                   <Button
                     type="submit"
-                    disabled={isPending || !selectedProfileId}
+                    disabled={isPending || !selectedProfileId || !script.trim()}
+                    aria-keyshortcuts="Meta+Enter Control+Enter"
                     className={cn(
                       'h-9 gap-2 rounded-lg',
-                      !floating && 'h-auto min-h-9 w-full whitespace-normal @md:w-auto',
+                      !floating && 'h-auto min-h-10 w-full whitespace-normal @md:w-auto',
                     )}
                     aria-label={
                       isPending

@@ -716,6 +716,12 @@
     }
   },
   "history": {
+    "recent": "Gravações recentes",
+    "reuseScript": "Reutilizar roteiro",
+    "replaceTitle": "Substituir seu roteiro?",
+    "replaceBody": "O texto desta gravação substituirá o rascunho. A voz e as configurações atuais serão mantidas.",
+    "replaceAction": "Substituir roteiro",
+    "emptyHint": "Gere uma fala para salvar uma gravação aqui. As prévias não são salvas.",
     "empty": "Nenhuma geração de voz ainda…",
     "actions": {
       "menu": "Ações",
@@ -767,6 +773,12 @@
     }
   },
   "generation": {
+    "voiceLabel": "Voz",
+    "scriptLabel": "Roteiro",
+    "engineLabel": "Motor",
+    "languageLabel": "Idioma",
+    "effectsLabel": "Efeitos",
+    "characters": "Caracteres · {{length}}",
     "placeholder": {
       "storyWithEffects": "Gerar fala para \"{{name}}\"… (digite / para efeitos)",
       "story": "Gerar fala para \"{{name}}\"…",

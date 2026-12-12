@@ -716,6 +716,12 @@
     }
   },
   "history": {
+    "recent": "Registrazioni recenti",
+    "reuseScript": "Riusa testo",
+    "replaceTitle": "Sostituire il testo?",
+    "replaceBody": "Il testo di questa registrazione sostituirà la bozza. La voce e le impostazioni resteranno invariate.",
+    "replaceAction": "Sostituisci testo",
+    "emptyHint": "Genera il parlato per salvare una registrazione qui. Le anteprime non vengono salvate.",
     "empty": "Ancora nessuna generazione vocale…",
     "actions": {
       "menu": "Azioni",
@@ -767,6 +773,12 @@
     }
   },
   "generation": {
+    "voiceLabel": "Voce",
+    "scriptLabel": "Testo",
+    "engineLabel": "Motore",
+    "languageLabel": "Lingua",
+    "effectsLabel": "Effetti",
+    "characters": "Caratteri · {{length}}",
     "placeholder": {
       "storyWithEffects": "Genera testo parlato per \"{{name}}\"… (digita / per gli effetti)",
       "story": "Genera testo parlato per \"{{name}}\"…",

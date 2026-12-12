@@ -7,6 +7,14 @@
 .app-shell > .h-screen {
   height: 100%;
 }
+@media (max-width: 639px) {
+  .app-shell[data-desktop="false"] {
+    --app-rail-width: 60px;
+  }
+  .app-shell[data-desktop="false"] > .h-screen {
+    padding-top: max(1rem, env(safe-area-inset-top));
+  }
+}
 @media (min-width: 1100px) {
   .app-shell:not([data-desktop="true"], [data-project-workspace="true"]) {
     --app-rail-width: 184px;
@@ -80,7 +88,7 @@
 .app-rail .app-hint-anchor {
   display: flex;
 }
-.app-rail .app-hint-anchor > a {
+.app-rail .app-hint-anchor > .app-rail-link {
   flex: 1;
 }
 .app-hint {

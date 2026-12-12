@@ -308,6 +308,30 @@ test('generate a take, play it, and favorite it from Recent takes', async ({ pag
   await page.getByRole('button', { name: 'Favorite', exact: true }).first().click();
   await expect(page.getByRole('button', { name: 'Unfavorite', exact: true })).toBeVisible();
   await capture(page, '08-generated-take');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Recent takes', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Recent takes' })).toBeFocused();
+  const reuse = (id: string) =>
+    page.locator(`[data-history-row="${id}"]`).getByRole('button', { name: 'Reuse script' });
+  await reuse('previous-take').click();
+  await expect(input).toHaveValue(previousScript);
+  await expect(input).toBeFocused();
+  await expect(input).toBeInViewport();
+  await input.fill('An unfinished draft');
+  await reuse('new-take').click();
+  const dialog = page.getByRole('dialog', { name: 'Replace your script?' });
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(input).toHaveValue('An unfinished draft');
+  await expect(reuse('new-take')).toBeFocused();
+  await reuse('new-take').click();
+  await dialog.getByRole('button', { name: 'Replace script' }).click();
+  await expect(input).toHaveValue(script);
+  await expect(input).toBeFocused();
+  await expect(page.getByRole('combobox', { name: 'Voice', exact: true })).toContainText(
+    voice.name,
+  );
+  await expect(page.locator('[data-history-row]')).toHaveCount(2);
 });
 
 test('find and export a captured transcript on desktop and phone', async ({ page }) => {

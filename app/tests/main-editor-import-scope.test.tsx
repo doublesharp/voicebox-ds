@@ -1,4 +1,5 @@
 import { afterAll, afterEach, expect, mock, test } from 'bun:test';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement, type ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useServerStore } from '../src/stores/serverStore';
@@ -28,6 +29,7 @@ mock.module('../src/components/ui/dialog', () => ({
 mock.module('../src/components/ui/use-toast', () => ({ useToast: () => ({ toast }) }));
 mock.module('../src/lib/hooks/useProfiles', () => ({
   useProfiles: () => ({ data: [{ id: 'voice' }], isLoading: false }),
+  useCreateProfile: () => ({ isPending: false }),
   useImportProfile: () => ({ isPending: false, mutate }),
 }));
 mock.module('../src/stores/uiStore', () => ({
@@ -38,9 +40,14 @@ let view: ReactTestRenderer;
 function mount() {
   useServerStore.setState({ serverUrl: 'http://server-a', serverRevision: 0 });
   act(() => {
-    view = create(<MainEditor />, {
-      createNodeMock: (node) => (node.type === 'input' ? { value: '', click() {} } : null),
-    });
+    view = create(
+      <QueryClientProvider client={new QueryClient()}>
+        <MainEditor />
+      </QueryClientProvider>,
+      {
+        createNodeMock: (node) => (node.type === 'input' ? { value: '', click() {} } : null),
+      },
+    );
   });
 }
 function selectFile(name: string) {

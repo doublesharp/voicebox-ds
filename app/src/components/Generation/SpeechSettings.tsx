@@ -49,11 +49,11 @@ export function SpeechSettings({ form }: { form: UseFormReturn<GenerationFormVal
         <Button
           type="button"
           variant="outline"
-          className="h-8 shrink-0 gap-1.5 rounded-full bg-card px-3 text-xs hover:bg-background/50"
+          className="h-8 shrink-0 gap-1.5 rounded-full bg-card px-3 text-xs hover:bg-background/50 @max-xs:gap-1 @max-xs:px-2"
           aria-label={`Speech settings, speed ${speed.toFixed(2)} times${deliveryAdjusted ? ', delivery adjusted' : ''}`}
         >
-          <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-          Speech {speed !== 1 && <span className="tabular-nums">{speedLabel}</span>}
+          <SlidersHorizontal className="h-3.5 w-3.5 @max-xs:hidden" aria-hidden="true" />
+          Speech <span className="tabular-nums">{speed}×</span>
           {deliveryAdjusted && (
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-accent" />
           )}

@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Mic, Upload } from 'lucide-react';
+import { ArrowDown, Mic, Upload } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FloatingGenerateBox } from '@/components/Generation/FloatingGenerateBox';
@@ -21,6 +21,7 @@ import { useGeneration } from '@/lib/hooks/useGeneration';
 import { generationDetailKey } from '@/lib/hooks/useHistory';
 import { useCreateProfile, useImportProfile, useProfiles } from '@/lib/hooks/useProfiles';
 import { currentServerScope, isCurrentServer, type ServerScope } from '@/lib/serverScope';
+import { useGenerationDraftStore } from '@/stores/generationDraftStore';
 import { useGenerationStore } from '@/stores/generationStore';
 import { useServerStore } from '@/stores/serverStore';
 import { useUIStore } from '@/stores/uiStore';
@@ -47,6 +48,15 @@ export function MainEditor() {
   const [starter, setStarter] = useState<FirstRunAttempt | null>(null);
   const starterRequest = useRef<ServerScope | null>(null);
   const editorHeadingRef = useRef<HTMLHeadingElement>(null);
+  const takesRef = useRef<HTMLElement>(null);
+  const editScript = useRef<(text: string) => void>(null);
+  const [replacement, setReplacement] = useState<{
+    text: string;
+    scope: ServerScope;
+    revision: number;
+  } | null>(null);
+  const reuseTrigger = useRef<HTMLButtonElement | null>(null);
+  const confirmedReplacement = useRef<typeof replacement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [selection, setSelection] = useState<{ file: File; scope: ServerScope; id: number } | null>(
@@ -65,6 +75,26 @@ export function MainEditor() {
       : null;
   const showStarter = !currentStarter?.finished && (needsVoice || currentStarter !== null);
   const starterFinished = currentStarter?.finished;
+
+  function reuseScript(text: string, trigger: HTMLButtonElement) {
+    const draft = useGenerationDraftStore.getState();
+    if (!draft.values?.text || draft.values.text === text) {
+      editScript.current?.(text);
+      return;
+    }
+    reuseTrigger.current = trigger;
+    setReplacement({ text, scope: currentServerScope(), revision: draft.textRevision });
+  }
+
+  useEffect(() => {
+    if (
+      replacement &&
+      (replacement.scope.serverUrl !== serverUrl ||
+        replacement.scope.serverRevision !== serverRevision)
+    ) {
+      setReplacement(null);
+    }
+  }, [replacement, serverUrl, serverRevision]);
 
   useEffect(() => {
     if (starterFinished) editorHeadingRef.current?.focus();
@@ -228,37 +258,95 @@ export function MainEditor() {
         />
       ) : (
         <>
-          <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pb-3 sm:pb-4">
-            <h1
-              ref={editorHeadingRef}
-              tabIndex={-1}
-              className="text-xl font-semibold tracking-tight outline-none"
-            >
-              {t('nav.generate')}
-            </h1>
+          <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 pb-4 sm:pb-6">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 max-sm:w-full">
+              <h1
+                ref={editorHeadingRef}
+                tabIndex={-1}
+                className="text-2xl font-semibold tracking-tight outline-none"
+              >
+                {t('nav.generate')}
+              </h1>
+              {!profilesLoading && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="gap-1 px-2 text-muted-foreground min-[1100px]:hidden"
+                  aria-controls="recent-takes"
+                  onClick={() => {
+                    takesRef.current?.focus({ preventScroll: true });
+                    takesRef.current?.scrollIntoView({ block: 'start' });
+                  }}
+                >
+                  {t('history.recent')}
+                  <ArrowDown aria-hidden="true" />
+                </Button>
+              )}
+            </div>
             {!profilesLoading && voiceActions}
           </header>
           {!profilesLoading && (
-            <div className="grid grid-cols-1 items-start gap-4 sm:gap-5 min-[1100px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+            <div className="grid grid-cols-1 items-start gap-5 sm:gap-6 min-[1100px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
               <section className="min-w-0" aria-label="Generate speech">
                 {profilesError && (
                   <p role="alert" className="mb-4 text-sm text-destructive">
                     {t('profiles.list.errorLoading', { message: profilesError.message })}
                   </p>
                 )}
-                <FloatingGenerateBox layout="docked" />
+                <FloatingGenerateBox layout="docked" editScriptRef={editScript} />
               </section>
               <section
-                className="min-w-0 rounded-xl border border-border/70 bg-card p-3 shadow-xs sm:p-4"
+                ref={takesRef}
+                id="recent-takes"
+                tabIndex={-1}
+                className="min-w-0 rounded-2xl border border-border/70 bg-card p-4 shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:p-5 xl:p-6"
                 aria-labelledby="recent-takes-title"
               >
-                <HistoryTable embedded headingId="recent-takes-title" />
+                <HistoryTable embedded headingId="recent-takes-title" onReuseScript={reuseScript} />
               </section>
             </div>
           )}
         </>
       )}
       <ProfileForm />
+
+      <Dialog open={!!replacement} onOpenChange={(open) => !open && setReplacement(null)}>
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const confirmed = confirmedReplacement.current;
+            if (
+              confirmed &&
+              isCurrentServer(confirmed.scope) &&
+              confirmed.revision === useGenerationDraftStore.getState().textRevision
+            ) {
+              editScript.current?.(confirmed.text);
+            } else {
+              reuseTrigger.current?.focus();
+            }
+            confirmedReplacement.current = null;
+            reuseTrigger.current = null;
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{t('history.replaceTitle')}</DialogTitle>
+            <DialogDescription>{t('history.replaceBody')}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setReplacement(null)}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              onClick={() => {
+                confirmedReplacement.current = replacement;
+                setReplacement(null);
+              }}
+            >
+              {t('history.replaceAction')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={importDialogOpen}
