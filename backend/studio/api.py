@@ -19,6 +19,7 @@ class Create(BaseModel):
     name: str
     client_label: str | None = None
     script: str = ""
+    chapters: list[StrictStr | None] | None = None
     language: str = "en"
 
 

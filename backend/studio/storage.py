@@ -77,13 +77,33 @@ def passage(text, language):
     )
 
 
-def document(script, language):
+def _script_passages(texts, language, chapters=None):
+    if chapters is not None and (
+        not isinstance(chapters, list)
+        or len(chapters) != len(texts)
+        or any(
+            c is not None and (not isinstance(c, str) or len(c.strip()) > 120 or "\n" in c or "\r" in c)
+            for c in chapters
+        )
+    ):
+        raise ValueError("Invalid passage chapters")
+    created = []
+    for idx, text in enumerate(texts):
+        item = passage(text, language)
+        if chapters is not None and chapters[idx] and chapters[idx].strip():
+            item["chapter"] = chapters[idx].strip()
+        created.append(item)
+    return created
+
+
+def document(script, language, chapters=None):
+    texts = [t.strip() for t in re.split(r"\n\s*\n", script) if t.strip()]
     return dict(
         schema_version=1,
         sample_rate=48000,
         channels=2,
         language=language,
-        passages=[passage(t.strip(), language) for t in re.split(r"\n\s*\n", script) if t.strip()],
+        passages=_script_passages(texts, language, chapters),
         tracks=[dict(id=uid(), name="Voice", kind="voice", mute=False, solo=False, gain=1.0)],
         clips=[],
         mix=dict(target_lufs=-16.0, max_true_peak_dbtp=-1.0, normalize=False),
@@ -126,7 +146,7 @@ class StudioStore:
         db.row_factory = sqlite3.Row
         return db
 
-    def create_project(self, name, client_label=None, script="", language="en"):
+    def create_project(self, name, client_label=None, script="", language="en", chapters=None):
         if (
             not isinstance(name, str)
             or not name.strip()
@@ -146,7 +166,7 @@ class StudioStore:
                     0,
                     timestamp,
                     timestamp,
-                    encode(document(script, language)),
+                    encode(document(script, language, chapters)),
                     "[]",
                     "[]",
                 ),
@@ -441,27 +461,14 @@ class StudioStore:
             chapters = payload.get("chapters")
             if not isinstance(texts, list) or not texts or any(not isinstance(t, str) or not t.strip() for t in texts):
                 raise ValueError("Passages require text")
-            if chapters is not None and (
-                not isinstance(chapters, list)
-                or len(chapters) != len(texts)
-                or any(
-                    c is not None and (not isinstance(c, str) or len(c.strip()) > 120 or "\n" in c or "\r" in c)
-                    for c in chapters
-                )
-            ):
-                raise ValueError("Invalid passage chapters")
+            created = _script_passages(texts, doc["language"], chapters)
             index = len(passages)
             if payload.get("after_id") is not None:
                 index = passages.index(find(passages, payload["after_id"])) + 1
-            created = []
-            for idx, text in enumerate(texts):
-                item = passage(text, doc["language"])
-                if chapters is not None and chapters[idx] and chapters[idx].strip():
-                    item["chapter"] = chapters[idx].strip()
-                created.append(item)
             passages[index:index] = created
         elif kind == "update_passage":
             p = find(passages, payload.get("passage_id"))
+            previous_input = (p["text"], p["language"], p["direction"].copy())
             for key in ("text", "language"):
                 if key in payload:
                     if not isinstance(payload[key], str) or not payload[key].strip():
@@ -494,8 +501,9 @@ class StudioStore:
                     or not 0.5 <= speed <= 2.0
                 ):
                     raise ValueError("Invalid direction")
-            p["input_revision"] += 1
-            p["selection_token"] += 1
+            if previous_input != (p["text"], p["language"], p["direction"]):
+                p["input_revision"] += 1
+                p["selection_token"] += 1
         elif kind == "assign_voice":
             for ident in payload["passage_ids"]:
                 p = find(passages, ident)

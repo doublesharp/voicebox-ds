@@ -253,8 +253,8 @@ export function Deliver({
                 <p>Recorded: {take.text}</p>
                 <p>Checkpoint script: {passage.text}</p>
                 <p className="studio-note">
-                  Clip {clip.id} · take {take.id}. Script or direction differs from the recorded
-                  inputs.
+                  Clip {clip.id} · take {take.id}. The script, voice, pronunciation or direction
+                  changed after recording.
                 </p>
               </div>
             ))}

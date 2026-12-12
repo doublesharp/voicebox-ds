@@ -2,6 +2,20 @@ import pytest
 from backend.studio.storage import StudioStore, Conflict
 
 
+def test_initial_chapters_are_metadata_and_do_not_invalidate_recorded_speech(tmp_path):
+    store = StudioStore(tmp_path)
+    project = store.create_project("Book", script="First.\n\nSecond.\n\nEnd.", chapters=["Opening", None, "Finale"])
+    lines = store.get_project(project["id"])["document"]["passages"]
+    assert [p.get("chapter") for p in lines] == ["Opening", None, "Finale"]
+    assert [p["text"] for p in lines] == ["First.", "Second.", "End."]
+    edited = store.command(project["id"], "rename", 0, "update_passage", {"passage_id": lines[0]["id"], "chapter": "Start"})
+    assert edited["document"]["passages"][0]["input_revision"] == lines[0]["input_revision"]
+    for chapters in ([], ["a\nb"], ["a" * 121]):
+        with pytest.raises(ValueError, match="chapters"):
+            store.create_project("Bad", script="One", chapters=chapters)
+    assert len(store.list_projects()) == 1
+
+
 def test_project_commands_persist_and_replay_original_result(tmp_path):
     store = StudioStore(tmp_path)
     project = store.create_project("Narration", script="First\n\nSecond")

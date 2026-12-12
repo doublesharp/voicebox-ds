@@ -6,6 +6,7 @@ import type {
   StudioEngine,
   StudioPassage,
   StudioProject,
+  StudioTake,
 } from './types';
 export function splitScript(text: string) {
   return text
@@ -61,10 +62,17 @@ export function validClipFades(clip: StudioClip, length: number, sourceLength: n
     if (!Number.isSafeInteger(visible) || visible < 0 || visible > length) return false;
     if (total === undefined && offset === undefined) continue;
     if (
-      !Number.isSafeInteger(total) || !Number.isSafeInteger(offset) ||
-      total === undefined || offset === undefined || total <= 0 || total > sourceLength ||
-      offset < 0 || offset >= total || visible !== Math.min(length, total - offset)
-    ) return false;
+      !Number.isSafeInteger(total) ||
+      !Number.isSafeInteger(offset) ||
+      total === undefined ||
+      offset === undefined ||
+      total <= 0 ||
+      total > sourceLength ||
+      offset < 0 ||
+      offset >= total ||
+      visible !== Math.min(length, total - offset)
+    )
+      return false;
   }
   return true;
 }
@@ -98,17 +106,18 @@ export function engineForPassage(
     ? candidates[0]
     : candidates.find((engine) => engine.model_size === 'default');
 }
+// A pronunciation or voice change can invalidate the recording without editing the script.
+export function takeChange(passage: StudioPassage, take: StudioTake, text = passage.text) {
+  if (take.text !== text) return 'script';
+  const frozen = take.request?.passage as { input_revision?: number } | undefined;
+  return frozen != null && frozen.input_revision !== passage.input_revision ? 'settings' : null;
+}
+
 export function staleRecordings(document: StudioDocument, project: StudioProject) {
   return document.clips.flatMap((clip) => {
     const passage = document.passages.find((p) => p.id === clip.passage_id);
     const take = project.takes.find((t) => t.id === clip.take_id);
-    const frozen = take?.request?.passage as { input_revision?: number } | undefined;
-    return passage &&
-      take &&
-      (passage.text !== take.text ||
-        (frozen?.input_revision !== undefined && frozen.input_revision !== passage.input_revision))
-      ? [{ clip, passage, take }]
-      : [];
+    return passage && take && takeChange(passage, take) ? [{ clip, passage, take }] : [];
   });
 }
 export function preflight(document: StudioDocument, project: StudioProject, allowStale = false) {
@@ -177,7 +186,11 @@ export function preflight(document: StudioDocument, project: StudioProject, allo
       clip.fade_in_samples < 0 ||
       !Number.isInteger(clip.fade_out_samples) ||
       clip.fade_out_samples < 0 ||
-      !validClipFades(clip, clipFrames(clip, asset, document.sample_rate), sourceFrames(asset, document.sample_rate))
+      !validClipFades(
+        clip,
+        clipFrames(clip, asset, document.sample_rate),
+        sourceFrames(asset, document.sample_rate),
+      )
     )
       errors.push(`Clip ${clip.id.slice(0, 8)} has invalid placement or gain.`);
     const passage = document.passages.find((p) => p.id === clip.passage_id);
@@ -194,7 +207,7 @@ export function preflight(document: StudioDocument, project: StudioProject, allo
   }
   if (staleRecordings(document, project).length) {
     const message =
-      'Script changed or direction changed: a timeline take does not match the checkpoint inputs.';
+      'Script changed or recording settings changed. Check the voice, pronunciation and direction for earlier takes.';
     if (allowStale)
       warnings.push(`${message} Earlier recordings explicitly acknowledged for this checkpoint.`);
     else errors.push(message);

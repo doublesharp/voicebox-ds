@@ -29,7 +29,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useServerStore } from '@/stores/serverStore';
 import { type LegacyStory, StudioClient } from './client';
-import { splitScript } from './domain';
+import { splitScriptWithChapters } from './domain';
 import { StorageCleanupDialog } from './StorageCleanupDialog';
 import { errorMessage } from './session';
 import type { StudioProject, StudioProjectSummary } from './types';
@@ -147,7 +147,9 @@ export function ProjectsPage() {
         ? Date.parse(b.updated_at) - Date.parse(a.updated_at)
         : a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
     );
-  const paragraphs = splitScript(script);
+  const paragraphs = splitScriptWithChapters(script);
+  const hasChapters = paragraphs.some((item) => item.chapter);
+  const missingNarration = !!script.trim() && !paragraphs.length;
   const projectMenus = (
     <>
       <DropdownMenu>
@@ -208,11 +210,13 @@ export function ProjectsPage() {
           <form
             onSubmit={(event) => {
               event.preventDefault();
+              if (missingNarration) return;
               void openProject(() =>
                 client.createProject({
                   name: name.trim(),
                   client_label: label.trim() || undefined,
-                  script,
+                  script: hasChapters ? paragraphs.map((part) => part.text).join('\n\n') : script,
+                  ...(hasChapters ? { chapters: paragraphs.map((part) => part.chapter) } : {}),
                   language,
                 }),
               );
@@ -227,7 +231,10 @@ export function ProjectsPage() {
                 maxLength={200}
               />
             </Field>
-            <Field label="Script" hint="Leave blank to start with audio or add a script later.">
+            <Field
+              label="Script"
+              hint="Use ## for a chapter title. Leave blank to start with audio."
+            >
               <Textarea
                 value={script}
                 onChange={(e) => setScript(e.target.value)}
@@ -235,12 +242,20 @@ export function ProjectsPage() {
                 placeholder="Separate passages with a blank line."
               />
             </Field>
-            {paragraphs.length > 1 && (
+            {missingNarration && (
+              <p className="studio-note">Add narration after the chapter title.</p>
+            )}
+            {(paragraphs.length > 1 || hasChapters) && (
               <details className="studio-paste-preview">
-                <summary>{paragraphs.length} passages</summary>
+                <summary>
+                  {paragraphs.length} {paragraphs.length === 1 ? 'passage' : 'passages'}
+                </summary>
                 <ol>
-                  {paragraphs.map((text, index) => (
-                    <li key={`${index}-${text.slice(0, 20)}`}>{text}</li>
+                  {paragraphs.map(({ text, chapter }, index) => (
+                    <li key={`${index}-${text.slice(0, 20)}`}>
+                      {chapter && <strong>[{chapter}] </strong>}
+                      {text}
+                    </li>
                   ))}
                 </ol>
               </details>
@@ -268,7 +283,7 @@ export function ProjectsPage() {
             <button
               className="studio-primary"
               type="submit"
-              disabled={busy || !name.trim() || !language.trim()}
+              disabled={busy || !name.trim() || !language.trim() || missingNarration}
             >
               {busy ? 'Creating…' : 'Create project'}
             </button>

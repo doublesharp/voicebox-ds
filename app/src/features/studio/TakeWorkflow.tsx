@@ -3,11 +3,11 @@ import { useEffect, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useStudio } from './context';
-import { formatTime } from './domain';
+import { formatTime, takeChange } from './domain';
+import { PhraseRepairPanel } from './PhraseRepairPanel';
 import { listeningGains, replacementNeedsReset } from './take-comparison';
 import type { StudioPassage, StudioTake } from './types';
 import { Field, StudioButton } from './ui';
-import { PhraseRepairPanel } from './PhraseRepairPanel';
 import './take-comparison.css';
 
 function TakeAnnotation({ take, label }: { take: StudioTake; label: string }) {
@@ -290,6 +290,7 @@ export function TakeWorkflow({
           .map((take) => {
             const asset = project.assets.find((item) => item.id === take.asset_id);
             const label = name(take);
+            const change = takeChange(passage, take, currentText);
             return (
               <div
                 className={`studio-take ${passage.selected_take_id === take.id ? 'is-selected' : ''}`}
@@ -303,8 +304,10 @@ export function TakeWorkflow({
                   {take.engine}
                   {take.model_size ? ` · ${take.model_size}` : ''}
                 </p>
-                {take.text !== currentText && (
-                  <span className="studio-status-chip">Different script</span>
+                {change && (
+                  <span className="studio-status-chip">
+                    {change === 'script' ? 'Different script' : 'Earlier recording settings'}
+                  </span>
                 )}
                 <div className="studio-action-row">
                   <StudioButton

@@ -113,6 +113,55 @@ function fixture(current = status(), playbackMode = 'idle') {
   };
 }
 
+test('chapter copy reports success only after the clipboard accepts the timestamps', async () => {
+  const data = fixture();
+  const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  const setClipboard = (value: unknown) =>
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value });
+  const chapters = '00:00 Introduction';
+  const fetchStatus = globalThis.fetch;
+  globalThis.fetch = (async (url, init) =>
+    String(url).endsWith('/chapters')
+      ? Response.json({ chapters: [{}], youtube_text: chapters })
+      : fetchStatus(url, init)) as typeof fetch;
+  try {
+    await data.render();
+    await act(async () => {
+      await button('Refresh chapters').props.onClick();
+    });
+    const copy = async () => {
+      await act(async () => {
+        await button('Copy YouTube chapters').props.onClick();
+      });
+    };
+    let copied = '';
+    setClipboard({
+      writeText: async (value: string) => {
+        copied = value;
+      },
+    });
+    await copy();
+    expect(copied).toBe(chapters);
+    expect(JSON.stringify(renderer!.toJSON())).toContain('Copied YouTube chapters');
+    for (const value of [
+      undefined,
+      {
+        writeText: async () => {
+          throw new Error('Denied');
+        },
+      },
+    ]) {
+      setClipboard(value);
+      await copy();
+      expect(JSON.stringify(renderer!.toJSON())).toContain('copy them manually');
+      expect(JSON.stringify(renderer!.toJSON())).not.toContain('Copied YouTube chapters');
+    }
+  } finally {
+    if (original) Object.defineProperty(navigator, 'clipboard', original);
+    else Reflect.deleteProperty(navigator, 'clipboard');
+  }
+});
+
 test('caption export is blocked when current audio invalidates prior review', async () => {
   const data = fixture({ ...status(), current: false, exportable: false });
   await data.render();

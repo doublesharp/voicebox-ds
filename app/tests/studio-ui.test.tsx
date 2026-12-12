@@ -353,6 +353,27 @@ function textContent(value: ReactNode): string {
 }
 
 describe('connected studio controls', () => {
+  test('Select unfinished includes changed pronunciations even when the script is identical', async () => {
+    const project = fixture();
+    const passage = project.document.passages[0];
+    project.takes[0].request = { passage: { input_revision: passage.input_revision } };
+    passage.input_revision++;
+    project.document.passages.push(
+      { ...passage, id: 'current', selected_take_id: 'take-b' },
+      { ...passage, id: 'locked', locked: true, selected_take_id: null },
+    );
+    project.takes[1].passage_id = 'current';
+    project.takes[1].request = { passage: { input_revision: passage.input_revision } };
+    await mount(<ScriptEditor />, { project });
+    expect(JSON.stringify(renderer.toJSON())).toContain('Recording settings changed');
+    act(() => button('Select unfinished (1)').props.onClick());
+    for (const index of [1, 2, 3]) {
+      expect(
+        renderer.root.findByProps({ 'aria-label': `Include passage ${index}` }).props.checked,
+      ).toBe(index === 1);
+    }
+  });
+
   test('an empty voice library offers voice creation in place of generation controls', async () => {
     const project = fixture();
     project.document.clips = [];

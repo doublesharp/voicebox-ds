@@ -87,6 +87,7 @@ export class StudioClient implements StudioTransport {
     name: string;
     client_label?: string;
     script?: string;
+    chapters?: Array<string | null>;
     language?: string;
   }) {
     return this.post<StudioProject>('/projects', input);

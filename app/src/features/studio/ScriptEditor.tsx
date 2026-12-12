@@ -13,7 +13,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useStudio } from './context';
-import { isJobActive, splitScriptWithChapters } from './domain';
+import { isJobActive, splitScriptWithChapters, takeChange } from './domain';
 import { EmptyState, Field, StudioButton } from './ui';
 
 export function ScriptEditor({
@@ -46,7 +46,7 @@ export function ScriptEditor({
       if (passage.locked) return false;
       const take = project.takes.find((item) => item.id === passage.selected_take_id);
       const current = save.drafts[passage.id]?.text ?? passage.text;
-      return !take || take.text !== current;
+      return !take || takeChange(passage, take, current) !== null;
     })
     .map((passage) => passage.id);
   const move = (index: number, delta: number) => {
@@ -185,7 +185,7 @@ export function ScriptEditor({
             if (onOpenPassageSettings) onOpenPassageSettings(passage.id, opener);
             else studio.selectPassage(passage.id);
           };
-          const stale = take && take.text !== currentText;
+          const change = take && takeChange(passage, take, currentText);
           const differing = project.document.clips.some(
             (clip) => clip.passage_id === passage.id && clip.take_id !== passage.selected_take_id,
           );
@@ -223,7 +223,11 @@ export function ScriptEditor({
                 >
                   {voiceName}
                 </button>
-                {stale && <span className="studio-status-chip">Script changed</span>}
+                {change && (
+                  <span className="studio-status-chip">
+                    {change === 'script' ? 'Script changed' : 'Recording settings changed'}
+                  </span>
+                )}
                 <button
                   type="button"
                   className="studio-icon-button"

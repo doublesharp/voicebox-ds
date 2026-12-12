@@ -648,10 +648,17 @@ export function CaptionsPanel() {
           </StudioButton>
           <StudioButton
             disabled={!chaptersData?.youtube_text}
-            onClick={() => {
+            onClick={async () => {
               if (!chaptersData?.youtube_text) return;
-              void navigator.clipboard?.writeText(chaptersData.youtube_text);
-              setChaptersNote('Copied YouTube chapters to clipboard.');
+              setChaptersNote('');
+              try {
+                await navigator.clipboard.writeText(chaptersData.youtube_text);
+                setChaptersNote('Copied YouTube chapters to clipboard.');
+              } catch {
+                setChaptersNote(
+                  'Could not access the clipboard. Select the chapters below and copy them manually.',
+                );
+              }
             }}
           >
             Copy YouTube chapters
@@ -701,7 +708,7 @@ export function CaptionsPanel() {
           })}
         </div>
         {chaptersData?.youtube_text && <pre>{chaptersData.youtube_text}</pre>}
-        {chaptersNote && <p className="studio-note">{chaptersNote}</p>}
+        {chaptersNote && <output className="studio-note">{chaptersNote}</output>}
       </details>
     </section>
   );

@@ -153,6 +153,24 @@ test('creation submits trimmed metadata once while pending and navigates', async
   });
   expect(destination.params.projectId).toBe('created');
 });
+test('chapter titles stay out of the narration when creating a project', async () => {
+  let body: any;
+  createProject = async (input) => {
+    body = input;
+    return { id: 'chaptered' };
+  };
+  await mount();
+  act(() => field('Project name').props.onChange({ target: { value: 'Book' } }));
+  act(() =>
+    field('Script').props.onChange({
+      target: { value: '## Opening\n\nFirst.\n\nSecond.\n\n## Finale\nEnd.' },
+    }),
+  );
+  await act(async () => renderer.root.findByType('form').props.onSubmit({ preventDefault() {} }));
+  expect(body.script).toBe('First.\n\nSecond.\n\nEnd.');
+  expect(body.chapters).toEqual(['Opening', null, 'Finale']);
+});
+
 test('load failure is visible and retry restores the list', async () => {
   let count = 0;
   list = async () => {
