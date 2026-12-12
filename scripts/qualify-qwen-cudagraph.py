@@ -599,6 +599,14 @@ async def qualify(settings, output, *, factory=bench.create_adapter, admit=bench
         session = Session(settings, output, meter, factory, admitted, verify_residency, spy, package_version)
         with session.stage("adapter_init"):
             session.adapter = factory(benchmark_settings(settings), admitted, output)
+            if settings.second_model is not None:
+                # The benchmark factory binds every load to the first snapshot.
+                # Size switches must also switch the weights on this same adapter.
+                snapshots = {
+                    settings.model: admitted["snapshot"],
+                    settings.second_model: report["second_model"]["snapshot"],
+                }
+                session.adapter._get_model_path = lambda size=None: snapshots[size or settings.model]
         session.filler = filler(session.adapter)
         if session.adapter.is_loaded():
             raise ValueError("qualification requires a fresh unloaded adapter")

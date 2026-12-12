@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import * as z from 'zod';
 import { useToast } from '@/components/ui/use-toast';
 import { apiClient } from '@/lib/api/client';
-import type { EffectConfig, GenerationRequest } from '@/lib/api/types';
+import { type EffectConfig, GENERATION_MODEL_SIZES, type GenerationRequest } from '@/lib/api/types';
 import { engineSupportsInstruct } from '@/lib/constants/engines';
 import { LANGUAGE_CODES, type LanguageCode } from '@/lib/constants/languages';
 import { getTtsModelOption } from '@/lib/constants/ttsModels';
@@ -34,7 +34,7 @@ const generationSchema = z.preprocess(
     text: z.string().min(1, '').max(50000),
     language: z.enum(LANGUAGE_CODES as [LanguageCode, ...LanguageCode[]]),
     seed: z.number().int().optional(),
-    modelSize: z.enum(['1.7B', '0.6B', '1B', '3B', '1.7B-8bit', '1.7B-4bit']).optional(),
+    modelSize: z.enum(GENERATION_MODEL_SIZES).optional(),
     instruct: z.string().max(500).optional(),
     engine: z
       .enum([

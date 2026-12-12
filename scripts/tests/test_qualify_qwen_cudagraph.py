@@ -235,6 +235,28 @@ def by_name(report):
     return {check["name"]: check for check in report["checks"]}
 
 
+def test_switch_loads_each_admitted_snapshot(settings):
+    fixture = harness()
+    settings = dataclasses.replace(settings, second_model="1.7B-cudagraph")
+    paths = []
+
+    def factory(selected, admitted, output):
+        adapter = fixture.factory(selected, admitted, output)
+        adapter._get_model_path = lambda size=None: admitted["snapshot"]
+        load = adapter.load_model
+
+        async def record(size):
+            paths.append(adapter._get_model_path(size))
+            await load(size)
+
+        adapter.load_model = record
+        return adapter
+
+    report = run(settings, fixture, factory=factory, admit=lambda cfg: {"snapshot": f"/cache/{cfg.model}"})
+    assert report["status"] == "ok"
+    assert paths[-3:] == ["/cache/0.6B-cudagraph", "/cache/1.7B-cudagraph", "/cache/0.6B-cudagraph"]
+
+
 def test_every_check_passes_against_the_contract_fake(settings):
     fixture = harness()
     report = run(dataclasses.replace(settings, second_model="1.7B-cudagraph", lifecycle_cycles=2), fixture)

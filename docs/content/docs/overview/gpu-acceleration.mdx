@@ -72,6 +72,18 @@ Voicebox doesn't bundle CUDA into the main installer (it would balloon downloads
 
 When a new Voicebox release ships, the GPU panel checks if the bundled server-core matches the installed CUDA version. If only the core changed (typical), it pulls the new core in the background. If the libs version changed (rare — only happens on cu126 → cu128 type bumps), you'll be prompted to confirm the larger download.
 
+## Faster repeated takes with Qwen
+
+In **Generate**, choose a cloned voice, then open **Engine**. When the connected
+server offers CUDA graphs, you can select the experimental **0.6B** or **1.7B**
+variant. The first load prepares the graphs. Later takes reuse them while the
+model stays loaded. Each variant shares its download with the standard model
+of the same size.
+
+Long reference recordings leave less room for speech. If a take reaches the
+graph limit, shorten the passage or choose the standard Qwen engine. Preset
+and designed voices use different engines.
+
 ## RTX 50-series / Blackwell
 
 Voicebox 0.4 added explicit RTX 50-series support:

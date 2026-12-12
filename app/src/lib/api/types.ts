@@ -65,12 +65,23 @@ export interface EffectConfig {
   params: Record<string, number>;
 }
 
+export const GENERATION_MODEL_SIZES = [
+  '1.7B',
+  '0.6B',
+  '1B',
+  '3B',
+  '1.7B-8bit',
+  '1.7B-4bit',
+  '1.7B-cudagraph',
+  '0.6B-cudagraph',
+] as const;
+
 export interface GenerationRequest {
   profile_id: string;
   text: string;
   language: LanguageCode;
   seed?: number;
-  model_size?: '1.7B' | '0.6B' | '1B' | '3B' | '1.7B-8bit' | '1.7B-4bit';
+  model_size?: (typeof GENERATION_MODEL_SIZES)[number];
   engine?:
     | 'qwen'
     | 'qwen_custom_voice'

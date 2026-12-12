@@ -77,6 +77,9 @@ const MULTI_SIZE_ENGINES = new Set(['qwen', 'qwen_custom_voice', 'tada']);
 
 export function formatEngineName(engine?: string, modelSize?: string): string {
   const name = ENGINE_DISPLAY_NAMES[engine ?? 'qwen'] ?? engine ?? 'Qwen';
+  if (engine === 'qwen' && modelSize?.endsWith('-cudagraph')) {
+    return `${name} ${modelSize.replace('-cudagraph', '')} · CUDA graphs`;
+  }
   if (engine && MULTI_SIZE_ENGINES.has(engine) && modelSize) {
     return `${name} ${modelSize}`;
   }

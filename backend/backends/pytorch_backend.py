@@ -214,10 +214,22 @@ class PyTorchTTSBackend:
                     low_cpu_mem_usage=False,
                 )
             elif variant is not None:
+                # qwen-tts loads its processor and codec separately, without
+                # forwarding revision. Bind all three to one local snapshot.
+                # The offline benchmark already supplies an admitted directory.
+                if model_path == variant.hf_repo_id:
+                    from huggingface_hub import snapshot_download
+
+                    model_path = snapshot_download(
+                        variant.hf_repo_id,
+                        cache_dir=tts_cache_dir,
+                        revision=variant.revision,
+                        allow_patterns=list(QWEN_CUDA_GRAPH_REQUIRED_FILES),
+                        local_files_only=is_cached,
+                    )
                 self.model = Qwen3TTSModel.from_pretrained(
                     model_path,
                     cache_dir=tts_cache_dir,
-                    revision=variant.revision,
                     device_map=self.device,
                     torch_dtype=torch.bfloat16,
                     attn_implementation="sdpa",

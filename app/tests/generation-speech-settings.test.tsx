@@ -102,6 +102,19 @@ test('navigation preserves the draft and speech settings in memory', () => {
   });
 });
 
+test('CUDA graph variants survive form validation and dispatch', async () => {
+  mount();
+  for (const modelSize of ['0.6B-cudagraph', '1.7B-cudagraph'] as const) {
+    await act(async () => {
+      form.form.setValue('text', 'Hello');
+      form.form.setValue('engine', 'qwen');
+      form.form.setValue('modelSize', modelSize);
+      await form.form.handleSubmit((data) => form.handleSubmit(data, 'voice'))();
+    });
+    expect(requests.at(-1)).toMatchObject({ engine: 'qwen', model_size: modelSize });
+  }
+});
+
 test('generation uses the selected quantized model size', async () => {
   mount();
   await act(async () => {

@@ -134,14 +134,22 @@ def upstream(monkeypatch):
 
 @pytest.fixture
 def backend(monkeypatch, upstream):
+    import huggingface_hub
+
     backend = pt.PyTorchTTSBackend(VARIANT)
     backend.device = "cuda"
     loads = []
+    backend.downloads = []
+
+    def snapshot(repo_id, **kwargs):
+        backend.downloads.append((repo_id, kwargs))
+        return "/cache/snapshots/" + kwargs["revision"]
 
     def from_pretrained(path, **kwargs):
         loads.append((path, kwargs))
         return upstream.stock_model()
 
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", snapshot)
     monkeypatch.setattr(qwen_cuda_variants, "cuda_graph_unavailable_reason", lambda: None)
     monkeypatch.setattr(pt, "is_model_cached", lambda *_args, **_kwargs: True)
     monkeypatch.setattr(pt, "model_load_progress", lambda *_args: nullcontext())
@@ -158,8 +166,7 @@ async def test_capture_happens_at_load_before_seeding_on_the_replay_thread(backe
     kinds = [event[0] for event in upstream.events]
     assert kinds == ["warmup"]
     path, kwargs = backend.loads[0]
-    assert path == "Qwen/Qwen3-TTS-12Hz-0.6B-Base"
-    assert kwargs["revision"] == "5d83992436eae1d760afd27aff78a71d676296fc"
+    assert path == "/cache/snapshots/5d83992436eae1d760afd27aff78a71d676296fc"
     assert kwargs["torch_dtype"] == torch.bfloat16 and kwargs["attn_implementation"] == "sdpa"
     assert backend._graphs.wrapper.model is backend.model
     assert backend._current_model_size == VARIANT and backend.is_loaded()
@@ -168,6 +175,29 @@ async def test_capture_happens_at_load_before_seeding_on_the_replay_thread(backe
     threads = {event[1] for event in upstream.events}
     assert len(threads) == 1 and threading.get_ident() not in threads
     assert [event[0] for event in upstream.events] == ["warmup", "seed", "generate"]
+
+
+@pytest.mark.parametrize("cached", [True, False])
+async def test_graph_processor_and_model_share_the_pinned_snapshot(backend, monkeypatch, cached):
+    from huggingface_hub import constants
+
+    variant = pt.QWEN_CUDA_GRAPH_VARIANTS[VARIANT]
+    monkeypatch.setattr(backend, "_is_model_cached", lambda _: cached)
+    await backend.load_model(VARIANT)
+    assert backend.downloads == [(variant.hf_repo_id, {
+        "cache_dir": constants.HF_HUB_CACHE,
+        "revision": variant.revision,
+        "allow_patterns": list(pt.QWEN_CUDA_GRAPH_REQUIRED_FILES),
+        "local_files_only": cached,
+    })]
+    assert backend.loads[0][0] == "/cache/snapshots/" + variant.revision
+
+
+async def test_explicit_offline_snapshot_is_used_without_hub_lookup(backend, monkeypatch):
+    monkeypatch.setattr(backend, "_get_model_path", lambda _: "/admitted/snapshot")
+    await backend.load_model(VARIANT)
+    assert backend.downloads == []
+    assert backend.loads[0][0] == "/admitted/snapshot"
 
 
 @pytest.mark.asyncio
@@ -309,7 +339,9 @@ async def test_size_switch_unloads_the_graphs_before_loading_the_next_size(backe
     backend._graphs.close = lambda: (backend.loads.append("close"), original_close())
     backend.loads.clear()
     await backend.load_model("1.7B-cudagraph")
-    assert backend.loads[0] == "close" and backend.loads[1][0] == "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+    assert backend.loads[0] == "close"
+    assert backend.downloads[-1][0] == "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+    assert backend.loads[1][0] == "/cache/snapshots/fd4b254389122332181a7c3db7f27e918eec64e3"
     assert all(graph.graph is None for graph in first)
     assert backend._current_model_size == "1.7B-cudagraph"
 

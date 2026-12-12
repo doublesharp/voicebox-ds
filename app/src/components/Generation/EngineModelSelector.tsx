@@ -15,9 +15,6 @@ import { getModelAcceleration, TTS_MODEL_OPTIONS } from '@/lib/constants/ttsMode
 import { useAvailableTtsModels } from '@/lib/hooks/useAvailableTtsModels';
 import type { GenerationFormValues } from '@/lib/hooks/useGenerationForm';
 
-/** Engines that only support English and should force language to 'en' on select. */
-const ENGLISH_ONLY_ENGINES = new Set(['luxtts', 'chatterbox_turbo']);
-
 /** Engines that support cloned (reference audio) profiles. */
 const CLONING_ENGINES = new Set([
   'qwen',
@@ -40,52 +37,14 @@ function getSelectValue(engine: string, modelSize?: string): string {
 }
 
 export function applyEngineSelection(form: UseFormReturn<GenerationFormValues>, value: string) {
-  if (value.startsWith('qwen_custom_voice:')) {
-    const [, modelSize] = value.split(':');
-    form.setValue('engine', 'qwen_custom_voice');
-    form.setValue('modelSize', modelSize as '1.7B' | '0.6B' | '1.7B-8bit' | '1.7B-4bit');
-    const currentLang = form.getValues('language');
-    const available = getLanguageOptionsForEngine('qwen_custom_voice');
-    if (!available.some((l) => l.value === currentLang)) {
-      form.setValue('language', available[0]?.value ?? 'en');
-    }
-  } else if (value.startsWith('qwen:')) {
-    const [, modelSize] = value.split(':');
-    form.setValue('engine', 'qwen');
-    form.setValue('modelSize', modelSize as '1.7B' | '0.6B' | '1.7B-8bit' | '1.7B-4bit');
-    // Validate language is supported by Qwen
-    const currentLang = form.getValues('language');
-    const available = getLanguageOptionsForEngine('qwen');
-    if (!available.some((l) => l.value === currentLang)) {
-      form.setValue('language', available[0]?.value ?? 'en');
-    }
-  } else if (value.startsWith('tada:')) {
-    const [, modelSize] = value.split(':');
-    form.setValue('engine', 'tada');
-    form.setValue('modelSize', modelSize as '1B' | '3B');
-    // TADA 1B is English-only; 3B is multilingual
-    if (modelSize === '1B') {
-      form.setValue('language', 'en');
-    } else {
-      const currentLang = form.getValues('language');
-      const available = getLanguageOptionsForEngine('tada', modelSize);
-      if (!available.some((l) => l.value === currentLang)) {
-        form.setValue('language', available[0]?.value ?? 'en');
-      }
-    }
-  } else {
-    form.setValue('engine', value as GenerationFormValues['engine']);
-    form.setValue('modelSize', undefined as unknown as '1.7B' | '0.6B');
-    if (ENGLISH_ONLY_ENGINES.has(value)) {
-      form.setValue('language', 'en');
-    } else {
-      // If current language isn't supported by the new engine, reset to first available
-      const currentLang = form.getValues('language');
-      const available = getLanguageOptionsForEngine(value);
-      if (!available.some((l) => l.value === currentLang)) {
-        form.setValue('language', available[0]?.value ?? 'en');
-      }
-    }
+  const option = TTS_MODEL_OPTIONS.find((model) => model.value === value);
+  if (!option) return;
+  form.setValue('engine', option.engine);
+  form.setValue('modelSize', option.modelSize);
+  const currentLang = form.getValues('language');
+  const available = getLanguageOptionsForEngine(option.engine, option.modelSize);
+  if (!available.some((language) => language.value === currentLang)) {
+    form.setValue('language', available[0]?.value ?? 'en');
   }
 }
 
@@ -114,8 +73,7 @@ export function EngineModelSelector({ form, compact, selectedProfile }: EngineMo
   useEffect(() => {
     if (
       discovered.loading &&
-      engine === 'qwen' &&
-      modelSize?.endsWith('bit') &&
+      TTS_MODEL_OPTIONS.some((option) => option.value === selectValue && option.optional) &&
       (!selectedProfile || isProfileCompatibleWithEngine(selectedProfile, engine))
     )
       return;
@@ -137,20 +95,21 @@ export function EngineModelSelector({ form, compact, selectedProfile }: EngineMo
     form,
     language,
     modelSize,
+    selectValue,
     selectedProfile,
   ]);
 
   const itemClass = compact ? 'text-xs text-muted-foreground' : undefined;
   const triggerClass = compact
     ? 'h-8 text-xs bg-card border-border rounded-full hover:bg-background/50 transition-all'
-    : undefined;
+    : 'h-auto min-h-10 text-left [&>span]:line-clamp-none [&>span]:whitespace-normal';
 
   return (
     <>
       <Select value={selectValue} onValueChange={(v) => applyEngineSelection(form, v)}>
         <FormControl>
-          <SelectTrigger className={triggerClass}>
-            <SelectValue>{selectedOption?.label}</SelectValue>
+          <SelectTrigger className={triggerClass} title={selectedOption?.label}>
+            <SelectValue>{selectedOption?.shortLabel ?? selectedOption?.label}</SelectValue>
           </SelectTrigger>
         </FormControl>
         <SelectContent side={compact ? 'top' : undefined} className="max-w-[calc(100vw-2rem)]">

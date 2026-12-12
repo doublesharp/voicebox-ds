@@ -5,6 +5,7 @@ type TtsEngine = NonNullable<GenerationFormValues['engine']>;
 interface TtsModelOption {
   value: string;
   label: string;
+  shortLabel?: string;
   engine: TtsEngine;
   modelName: string;
   modelSize?: GenerationFormValues['modelSize'];
@@ -26,6 +27,26 @@ export const TTS_MODEL_OPTIONS: readonly TtsModelOption[] = [
     engine: 'qwen',
     modelName: 'qwen-tts-0.6B',
     modelSize: '0.6B',
+  },
+  {
+    value: 'qwen:1.7B-cudagraph',
+    label: 'Qwen3-TTS 1.7B CUDA graphs (Experimental)',
+    shortLabel: 'Qwen 1.7B · CUDA graphs',
+    engine: 'qwen',
+    modelName: 'qwen-tts-1.7B-cudagraph',
+    modelSize: '1.7B-cudagraph',
+    optional: true,
+    acceleration: 'NVIDIA CUDA',
+  },
+  {
+    value: 'qwen:0.6B-cudagraph',
+    label: 'Qwen3-TTS 0.6B CUDA graphs (Experimental)',
+    shortLabel: 'Qwen 0.6B · CUDA graphs',
+    engine: 'qwen',
+    modelName: 'qwen-tts-0.6B-cudagraph',
+    modelSize: '0.6B-cudagraph',
+    optional: true,
+    acceleration: 'NVIDIA CUDA',
   },
   {
     value: 'qwen_custom_voice:1.7B',

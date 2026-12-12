@@ -128,6 +128,24 @@ test('CPU MOSS cloning is selectable for cloned voices and never offered as a pr
   ).toBe(false);
 });
 
+test('CUDA graphs require a compatible voice and the exact variant on the connected server', () => {
+  variantsLoading = true;
+  const props = { profile: { voice_type: 'cloned' }, size: '0.6B-cudagraph' };
+  mount(props);
+  expect(form.getValues('modelSize')).toBe('0.6B-cudagraph');
+  expect(values()).not.toContain('qwen:0.6B-cudagraph');
+  advertise('qwen-tts-0.6B-cudagraph');
+  variantsLoading = false;
+  act(() => view.update(<Harness {...props} />));
+  expect(values()).toContain('qwen:0.6B-cudagraph');
+  expect(values()).not.toContain('qwen:1.7B-cudagraph');
+  choose('qwen:1.7B');
+  choose('qwen:0.6B-cudagraph');
+  expect(form.getValues()).toMatchObject({ engine: 'qwen', modelSize: '0.6B-cudagraph' });
+  act(() => view.update(<Harness profile={{ voice_type: 'designed' }} />));
+  expect(values()).toEqual(['qwen_voice_design']);
+});
+
 test('quantized variants require matching advertisement by the connected server', () => {
   advertise('qwen-tts-1.7B-8bit');
   mount({ profile: { voice_type: 'cloned' } });

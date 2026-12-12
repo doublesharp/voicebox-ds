@@ -208,3 +208,40 @@ deliveryTest(
     ).toBeVisible();
   },
 );
+
+deliveryTest(
+  'a recorded voice previews with the selected CUDA graph model',
+  async ({ page, recordedVoice }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.route(`${API_URL}/models/status`, async (route) => {
+      const response = await route.fetch();
+      const data = await response.json();
+      data.models.push({
+        model_name: 'qwen-tts-0.6B-cudagraph',
+        display_name: 'Qwen TTS 0.6B (CUDA graphs, Experimental)',
+        downloaded: true,
+        downloading: false,
+        loaded: false,
+      });
+      await route.fulfill({ response, json: data });
+    });
+    await page.route(`${API_URL}/generate/stream`, (route) =>
+      route.fulfill({ contentType: 'audio/wav', body: sampleAudio() }),
+    );
+    await page.goto('/');
+    await page.getByRole('combobox', { name: 'Voice', exact: true }).click();
+    await page.getByRole('option', { name: `${recordedVoice.name} · en` }).click();
+    const engine = page.getByRole('combobox', { name: 'Engine', exact: true });
+    await engine.click();
+    await page.getByRole('option', { name: /0.6B CUDA graphs/ }).click();
+    await expect(engine).toContainText('0.6B · CUDA graphs');
+    await page.getByRole('textbox', { name: 'Script', exact: true }).fill('A short test.');
+    const preview = page.waitForRequest(`${API_URL}/generate/stream`);
+    await page.getByRole('button', { name: 'Hear it', exact: true }).click();
+    expect((await preview).postDataJSON()).toMatchObject({
+      profile_id: recordedVoice.id,
+      engine: 'qwen',
+      model_size: '0.6B-cudagraph',
+    });
+  },
+);

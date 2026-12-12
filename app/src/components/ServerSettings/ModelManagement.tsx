@@ -59,6 +59,10 @@ async function fetchHuggingFaceModelInfo(repoId: string): Promise<HuggingFaceMod
 const MODEL_DESCRIPTIONS: Record<string, string> = {
   'moss-tts':
     'Local multilingual CPU voice cloning with an ONNX runtime. Reference audio required; 48 kHz mono output.',
+  'qwen-tts-1.7B-cudagraph':
+    'Voice cloning on NVIDIA GPUs. Shares the Qwen 1.7B download. Choose standard 1.7B for longer passages.',
+  'qwen-tts-0.6B-cudagraph':
+    'Voice cloning on NVIDIA GPUs. Shares the Qwen 0.6B download. Choose standard 0.6B for longer passages.',
   'qwen-tts-1.7B-8bit':
     'Experimental MLX 8-bit Base voice cloning. Lower weight memory; compare speech quality before choosing it for delivery.',
   'qwen-tts-1.7B-4bit':
