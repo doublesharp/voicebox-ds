@@ -1,4 +1,4 @@
-import { Trash2 } from 'lucide-react';
+import { AudioLines, Trash2 } from 'lucide-react';
 import { type ComponentProps, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -14,17 +14,22 @@ import { useStudio } from './context';
 import { engineForPassage } from './domain';
 import { PronunciationRecording } from './PronunciationRecording';
 import {
+  coveredTerms,
   EMBEDDED_FIRMWARE_PACK,
+  exportPronunciationAliases,
+  mergePronunciationAliases,
   type PronunciationRule,
   parsePronunciationImport,
   previewPronunciation,
   pronunciationError,
   scanScriptJargon,
 } from './pronunciation';
+import { guideSamples } from './pronunciation-guide';
 import { errorMessage, operationId } from './session';
 import { useDurableSubmission } from './submissions';
 import type { StudioPassage } from './types';
 import { Field, StudioButton } from './ui';
+import { VoiceSampleGuide } from './VoiceSampleGuide';
 
 interface DictionaryDraft {
   base: string;
@@ -50,6 +55,9 @@ export function PronunciationPanel({
   const [previewPassageId, setPreviewPassageId] = useState<string | null>(null);
   const [queuedPassage, setQueuedPassage] = useState<string | null>(null);
   const [recordingRuleId, setRecordingRuleId] = useState<string | null>(null);
+  const [learning, setLearning] = useState(false);
+  const guideOpener = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
   const activeRecorder = useRef<string | null>(null);
   const saved = project.document.pronunciation_rules ?? [];
   const serialized = JSON.stringify(saved);
@@ -119,12 +127,20 @@ export function PronunciationPanel({
     target.id === passage.id ? currentText : (save.drafts[target.id]?.text ?? target.text);
   const canUseRecordings =
     target.voice_snapshot?.engine === 'qwen' && target.voice_snapshot?.voice_type === 'cloned';
+  const samples = guideSamples(target);
+  const guideOpen = learning && samples.length > 0 && !!target.profile_id;
   const preview = previewPronunciation(previewText, rules, target.profile_id, canUseRecordings);
   const jargonSuggestions = useMemo(
     () => scanScriptJargon(project.document.passages, rules),
     [project.document.passages, rules],
   );
   const disabled = !studio.canMutate || studio.actionBusy || unreadable;
+  useEffect(() => {
+    if (restoreFocus.current && !guideOpen && !disabled) {
+      restoreFocus.current = false;
+      guideOpener.current?.focus();
+    }
+  }, [guideOpen, disabled]);
   const engine = engineForPassage(target, profiles, engines);
   const previewBlocked = changed
     ? 'Save the dictionary to generate an audio preview.'
@@ -170,24 +186,54 @@ export function PronunciationPanel({
   const update = (id: string, change: Partial<PronunciationRule>) =>
     edit(rulesRef.current.map((rule) => (rule.id === id ? { ...rule, ...change } : rule)));
 
-  async function attachRecording(ruleId: string, file: File) {
+  async function uploadGuide(file: File, attach: (assetId: string) => void) {
     let failure: unknown;
     let attached = false;
-    await studio.runAction(async () => {
-      try {
-        const asset = await client.uploadAsset(project.id, file);
-        if (alive.current && rulesRef.current.some((rule) => rule.id === ruleId)) {
-          update(ruleId, { recording_asset_id: asset.id });
-          attached = true;
+    await studio.runAction(
+      async () => {
+        try {
+          const asset = await client.uploadAsset(project.id, file);
+          if (alive.current && JSON.stringify(rulesRef.current) === JSON.stringify(rules)) {
+            attach(asset.id);
+            attached = true;
+          }
+        } catch (error) {
+          failure = error;
+          throw error;
         }
-      } catch (error) {
-        failure = error;
-        throw error;
-      }
-    }, { reportError: false });
+      },
+      { reportError: false },
+    );
     if (failure) throw failure;
     if (!attached) throw new Error('Could not attach the recording. Try again.');
   }
+
+  const closeGuide = () => {
+    restoreFocus.current = true;
+    setLearning(false);
+  };
+  const useSample = async (file: File, word: string, existing?: PronunciationRule) => {
+    const profileId = target.profile_id;
+    if (!profileId || disabled || conflict) return;
+    await uploadGuide(file, (assetId) => {
+      const guide = {
+        id: existing?.id ?? operationId(),
+        source: word,
+        replacement: '',
+        recording_asset_id: assetId,
+        profile_id: profileId,
+        case_sensitive: existing?.case_sensitive ?? false,
+        whole_word: existing?.whole_word ?? true,
+      };
+      edit(
+        existing
+          ? rules.map((rule) => (rule.id === existing.id ? guide : rule))
+          : [guide, ...rules],
+      );
+      setNotice(`Voice guide added for “${word}”. Save dictionary to apply it.`);
+      closeGuide();
+    });
+  };
 
   const clearRecording = () => {
     activeRecorder.current = null;
@@ -196,14 +242,11 @@ export function PronunciationPanel({
 
   const mergeFirmwarePack = () => {
     setImportError('');
-    const existing = new Set(
-      rules.map((rule) => (rule.case_sensitive ? rule.source : rule.source.toLowerCase())),
-    );
+    const covered = coveredTerms(rules);
     const additions: PronunciationRule[] = [];
     for (const entry of EMBEDDED_FIRMWARE_PACK) {
       if (rules.length + additions.length >= 200) break;
-      const key = entry.case_sensitive ? entry.source : entry.source.toLowerCase();
-      if (existing.has(key) || existing.has(entry.source.toLowerCase())) continue;
+      if (covered(entry.source)) continue;
       additions.push({
         id: operationId(),
         source: entry.source,
@@ -224,19 +267,7 @@ export function PronunciationPanel({
   };
 
   const exportRulesJson = () => {
-    const payload = JSON.stringify(
-      {
-        version: 1,
-        rules: rules.filter((rule) => rule.replacement.trim()).map(({ source, replacement, case_sensitive, whole_word }) => ({
-          source,
-          replacement,
-          case_sensitive,
-          whole_word,
-        })),
-      },
-      null,
-      2,
-    );
+    const payload = exportPronunciationAliases(rules);
     const blob = new Blob([payload], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -250,17 +281,17 @@ export function PronunciationPanel({
     setImportError('');
     try {
       const imported = parsePronunciationImport(await file.text(), operationId);
-      const existing = new Set(
-        rules.map((rule) => (rule.case_sensitive ? rule.source : rule.source.toLowerCase())),
-      );
-      const additions = imported.filter((rule) => {
-        const key = rule.case_sensitive ? rule.source : rule.source.toLowerCase();
-        return !existing.has(key);
-      });
-      const merged = [...rules, ...additions].slice(0, 200);
-      edit(merged);
+      if (!alive.current || JSON.stringify(rulesRef.current) !== JSON.stringify(rules)) {
+        if (alive.current) setImportError('The dictionary changed. Import the file again.');
+        return;
+      }
+      const merged = mergePronunciationAliases(rules, imported, operationId);
+      const added = merged.length - rules.length;
+      if (added) edit(merged);
       setNotice(
-        `Imported ${merged.length - rules.length} new rules into your draft. Save dictionary to apply.`,
+        added
+          ? `Imported ${added} of ${imported.length} rules. Save dictionary to apply.`
+          : 'No new rules to import.',
       );
     } catch (error) {
       setImportError(errorMessage(error));
@@ -270,7 +301,7 @@ export function PronunciationPanel({
   const saveRules = async () => {
     if (invalid || conflict) return;
     const ok = await session.command('set_pronunciation_rules', { rules });
-    if (alive.current && ok) {
+    if (alive.current && ok && rulesRef.current === rules) {
       discard();
       setNotice('Dictionary saved. Generate a new take to hear the updated pronunciation.');
     }
@@ -301,69 +332,43 @@ export function PronunciationPanel({
     );
   };
 
-  const content = (
-    <div className="studio-pronunciation">
-      <section className="studio-pronunciation-preview" aria-label="Pronunciation preview">
-        <h3>Spoken text preview</h3>
-        {passages.length > 1 && (
-          <Field label="Preview passage">
-            <select
-              aria-label="Preview passage"
-              value={target.id}
-              disabled={studio.actionBusy || !!request}
-              onChange={(event) => setPreviewPassageId(event.target.value)}
-            >
-              {passages.map((item, index) => (
-                <option key={item.id} value={item.id}>
-                  {index + 1}. {(item.chapter || item.text).slice(0, 65)}
-                </option>
-              ))}
-            </select>
-          </Field>
-        )}
-        <output className="studio-take-script" aria-label="Spoken text preview">
-          {preview.text}
-        </output>
-        {preview.substitutions.length ? (
-          <ul aria-label="Pronunciation substitutions">
-            {preview.substitutions.map((match) => (
-              <li key={`${match.start}:${match.rule_id}`}>
-                {match.source} → {match.replacement}
-              </li>
-            ))}
-          </ul>
-        ) : !preview.recordings.size ? (
-          <p className="studio-note">No substitutions in this passage.</p>
-        ) : null}
-        {preview.recordings.size > 0 && (
-          <p className="studio-note">
-            Recorded guide: {rules.filter((rule) => preview.recordings.has(rule.id)).map((rule) => rule.source).join(', ')}
-          </p>
-        )}
-        {!request && previewBlocked && <p className="studio-note">{previewBlocked}</p>}
-        <StudioButton
-          disabled={studio.actionBusy || (!request && !!previewBlocked)}
-          onClick={audition}
-        >
-          {request ? 'Retry audio preview' : 'Generate preview take'}
-        </StudioButton>
-        {queuedPassage === target.id && (
-          <output className="studio-note">
-            Preview queued in Takes. Select Audition when it’s ready.
-          </output>
-        )}
-        {rejected && (
-          <StudioButton onClick={discardRejected} disabled={studio.actionBusy}>
-            Dismiss rejected audition
-          </StudioButton>
-        )}
-        {submissionError && (
-          <p role="alert" className="studio-error">
-            {submissionError}
-          </p>
-        )}
-      </section>
+  const editor =
+    guideOpen && target.profile_id ? (
+      <VoiceSampleGuide
+        key={target.id}
+        passage={target}
+        profileId={target.profile_id}
+        samples={samples}
+        rules={rules}
+        disabled={disabled || conflict}
+        onUse={useSample}
+        onCancel={closeGuide}
+      />
+    ) : (
       <div className="studio-pronunciation-rules">
+        {samples.length > 0 ? (
+          <div className="studio-guide-entry">
+            <button
+              ref={guideOpener}
+              type="button"
+              className="studio-quiet"
+              disabled={disabled || conflict || !!recordingRuleId}
+              onClick={() => setLearning(true)}
+            >
+              <AudioLines size={16} /> Learn from voice
+            </button>
+            <span className="studio-note">
+              Pick a word from {String(target.voice_snapshot?.name || 'the assigned voice')}’s
+              sample.
+            </span>
+          </div>
+        ) : (
+          <p className="studio-note">
+            {canUseRecordings
+              ? 'Reassign this voice with a reference sample to learn from it.'
+              : 'Typed aliases work with any voice. To use a recorded guide, assign a cloned Qwen voice.'}
+          </p>
+        )}
         <div className="studio-action-row studio-dictionary-actions">
           <StudioButton
             disabled={disabled || conflict || rules.length >= 200}
@@ -483,8 +488,12 @@ export function PronunciationPanel({
             </div>
             <PronunciationRecording
               source={rule.source}
-              audioUrl={rule.recording_asset_id ? client.assetAudio(rule.recording_asset_id) : undefined}
-              disabled={disabled || conflict || (recordingRuleId !== null && recordingRuleId !== rule.id)}
+              audioUrl={
+                rule.recording_asset_id ? client.assetAudio(rule.recording_asset_id) : undefined
+              }
+              disabled={
+                disabled || conflict || (recordingRuleId !== null && recordingRuleId !== rule.id)
+              }
               onStart={() => {
                 if (activeRecorder.current && activeRecorder.current !== rule.id) return false;
                 activeRecorder.current = rule.id;
@@ -492,7 +501,9 @@ export function PronunciationPanel({
                 return true;
               }}
               onFinish={clearRecording}
-              onAttach={(file) => attachRecording(rule.id, file)}
+              onAttach={(file) =>
+                uploadGuide(file, (assetId) => update(rule.id, { recording_asset_id: assetId }))
+              }
               onRemove={() => update(rule.id, { recording_asset_id: undefined })}
             />
             <Field label="Applies to">
@@ -539,6 +550,10 @@ export function PronunciationPanel({
         ))}
         <details className="studio-advanced">
           <summary>Dictionary tools</summary>
+          <p className="studio-note">
+            JSON includes typed aliases and voice assignments. Use a project archive to keep
+            recordings.
+          </p>
           <div className="studio-action-row">
             <StudioButton
               disabled={disabled || conflict || rules.length >= 200}
@@ -564,12 +579,86 @@ export function PronunciationPanel({
             >
               Import JSON
             </StudioButton>
-            <StudioButton disabled={!rules.length} onClick={exportRulesJson}>
+            <StudioButton
+              disabled={!rules.some((rule) => rule.replacement.trim()) || !!invalid}
+              onClick={exportRulesJson}
+            >
               Export JSON
             </StudioButton>
           </div>
         </details>
       </div>
+    );
+
+  const content = (
+    <div className="studio-pronunciation">
+      <section className="studio-pronunciation-preview" aria-label="Pronunciation preview">
+        <h3>Spoken text preview</h3>
+        {passages.length > 1 && (
+          <Field label="Preview passage">
+            <select
+              aria-label="Preview passage"
+              value={target.id}
+              disabled={studio.actionBusy || !!request || guideOpen || !!recordingRuleId}
+              onChange={(event) => setPreviewPassageId(event.target.value)}
+            >
+              {passages.map((item, index) => (
+                <option key={item.id} value={item.id}>
+                  {index + 1}. {(item.chapter || item.text).slice(0, 65)}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+        <output className="studio-take-script" aria-label="Spoken text preview">
+          {preview.text}
+        </output>
+        {preview.substitutions.length ? (
+          <ul aria-label="Pronunciation substitutions">
+            {preview.substitutions.map((match) => (
+              <li key={`${match.start}:${match.rule_id}`}>
+                {match.source} → {match.replacement}
+              </li>
+            ))}
+          </ul>
+        ) : !preview.recordings.size ? (
+          <p className="studio-note">No substitutions in this passage.</p>
+        ) : null}
+        {preview.recordings.size > 0 && (
+          <p className="studio-note">
+            Recorded guide:{' '}
+            {rules
+              .filter((rule) => preview.recordings.has(rule.id))
+              .map((rule) => rule.source)
+              .join(', ')}
+          </p>
+        )}
+        {!request && previewBlocked && <p className="studio-note">{previewBlocked}</p>}
+        <StudioButton
+          disabled={
+            studio.actionBusy || guideOpen || !!recordingRuleId || (!request && !!previewBlocked)
+          }
+          onClick={audition}
+        >
+          {request ? 'Retry audio preview' : 'Generate preview take'}
+        </StudioButton>
+        {queuedPassage === target.id && (
+          <output className="studio-note">
+            Preview queued in Takes. Select Audition when it’s ready.
+          </output>
+        )}
+        {rejected && (
+          <StudioButton onClick={discardRejected} disabled={studio.actionBusy}>
+            Dismiss rejected audition
+          </StudioButton>
+        )}
+        {submissionError && (
+          <p role="alert" className="studio-error">
+            {submissionError}
+          </p>
+        )}
+      </section>
+      {editor}
     </div>
   );
   if (!dialog) return content;
@@ -578,7 +667,10 @@ export function PronunciationPanel({
       open={dialog.open}
       onOpenChange={(open) => {
         if (!open) {
+          if (guideOpen && studio.actionBusy) return;
+          restoreFocus.current = false;
           setPreviewPassageId(null);
+          setLearning(false);
           clearRecording();
         }
         dialog.onOpenChange(open);
@@ -586,12 +678,18 @@ export function PronunciationPanel({
     >
       <DialogContent
         className="studio studio-modal studio-dictionary-modal"
+        onEscapeKeyDown={(event) => {
+          if (!guideOpen) return;
+          event.preventDefault();
+          if (!studio.actionBusy) closeGuide();
+        }}
         onCloseAutoFocus={dialog.onCloseAutoFocus}
       >
         <DialogHeader>
           <DialogTitle>Pronunciation dictionary</DialogTitle>
           <DialogDescription>
-            Add a spoken alias or record a guide for a cloned Qwen voice.
+            Keep the original spelling in your script and captions. Set how words sound in new
+            takes.
           </DialogDescription>
         </DialogHeader>
         <div className="studio-dictionary-scroll">{content}</div>

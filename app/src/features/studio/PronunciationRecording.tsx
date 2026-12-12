@@ -1,9 +1,78 @@
-import { Mic, Square } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { useAudioRecording } from '@/lib/hooks/useAudioRecording';
+import { Mic, Play, Square } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { MicrophonePermissionHelp } from '@/components/MicrophoneSelector/MicrophonePermissionHelp';
+import { useAudioRecording } from '@/lib/hooks/useAudioRecording';
 import { errorMessage } from './session';
 import { StudioButton } from './ui';
+
+// Native controls round short guides to 0:00. Show hundredths for these word clips.
+export function GuidePlayback({ url, label }: { url: string; label: string }) {
+  const ref = useRef<HTMLAudioElement>(null);
+  const [duration, setDuration] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const audio = ref.current;
+    return () => audio?.pause();
+  }, []);
+  return (
+    <div className="studio-guide-playback">
+      {/* biome-ignore lint/a11y/useMediaCaption: The adjacent editable field transcribes the user-selected pronunciation. */}
+      <audio
+        ref={ref}
+        aria-label={label}
+        preload="metadata"
+        src={url}
+        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => setPlaying(false)}
+        onError={() => setFailed(true)}
+      />
+      <button
+        type="button"
+        className="studio-quiet"
+        aria-label={playing ? 'Stop clip' : 'Play clip'}
+        onClick={() => {
+          const audio = ref.current;
+          if (!audio) return;
+          if (!audio.paused) {
+            audio.pause();
+            return;
+          }
+          for (const other of audio.closest('.studio-pronunciation')?.querySelectorAll('audio') ??
+            []) {
+            if (other !== audio) other.pause();
+          }
+          setFailed(false);
+          audio.currentTime = 0;
+          void audio.play().catch((error) => {
+            if (error.name !== 'AbortError') setFailed(true);
+          });
+        }}
+      >
+        {playing ? (
+          <>
+            <Square size={14} />
+            Stop clip
+          </>
+        ) : (
+          <>
+            <Play size={14} />
+            Play clip
+          </>
+        )}
+      </button>
+      {failed ? (
+        <span role="alert" className="studio-error">
+          Could not play this clip.
+        </span>
+      ) : (
+        Number.isFinite(duration) && duration > 0 && <span>{duration.toFixed(2)} s</span>
+      )}
+    </div>
+  );
+}
 
 export function PronunciationRecording({
   source,
@@ -79,7 +148,7 @@ export function PronunciationRecording({
   return (
     <div className="studio-pronunciation-recording">
       {player && (
-        <audio aria-label={`Pronunciation recording for ${source}`} controls preload="metadata" src={player} />
+        <GuidePlayback key={player} url={player} label={`Pronunciation recording for ${source}`} />
       )}
       <div className="studio-action-row">
         {recorder.isRecording ? (
@@ -96,20 +165,34 @@ export function PronunciationRecording({
             onClick={start}
           >
             <Mic size={14} />
-            {recorder.isStarting ? 'Opening microphone…' : attempting && !recordingError ? 'Preparing recording…' : audioUrl ? 'Record again' : 'Record pronunciation'}
+            {recorder.isStarting
+              ? 'Opening microphone…'
+              : attempting && !recordingError
+                ? 'Preparing recording…'
+                : audioUrl
+                  ? 'Record again'
+                  : 'Record pronunciation'}
           </StudioButton>
         )}
         {attempting ? (
-          <StudioButton disabled={saving} onClick={cancel}>Cancel recording</StudioButton>
+          <StudioButton disabled={saving} onClick={cancel}>
+            Cancel recording
+          </StudioButton>
         ) : audioUrl ? (
-          <StudioButton disabled={disabled} onClick={onRemove}>Remove recording</StudioButton>
+          <StudioButton disabled={disabled} onClick={onRemove}>
+            Remove recording
+          </StudioButton>
         ) : null}
       </div>
       {recorder.isRecording && <p className="studio-note">Say “{source}” naturally.</p>}
       {recordingError && recorder.permissionDenied ? (
         <MicrophonePermissionHelp />
-      ) : (recordingError || saveError) && (
-        <p className="studio-error" role="alert">{recordingError || saveError}</p>
+      ) : (
+        (recordingError || saveError) && (
+          <p className="studio-error" role="alert">
+            {recordingError || saveError}
+          </p>
+        )
       )}
     </div>
   );

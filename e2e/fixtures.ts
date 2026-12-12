@@ -1,12 +1,15 @@
 import path from 'node:path';
-import { expect, test as base } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { test as base, expect } from '@playwright/test';
 import type { VoiceProfileResponse } from '../app/src/lib/api/types';
 
 export const API_URL = process.env.VOICEBOX_E2E_API_URL || '';
 const outputDir = process.env.VOICEBOX_E2E_OUTPUT_DIR;
 
-export const test = base.extend<{ voice: VoiceProfileResponse }>({
+export const test = base.extend<{
+  voice: VoiceProfileResponse;
+  recordedVoice: VoiceProfileResponse;
+}>({
   page: async ({ page, request }, use) => {
     const allowed = /^http:\/\/(?:127\.0\.0\.1|localhost):\d+$/;
     if (!allowed.test(API_URL)) {
@@ -35,6 +38,35 @@ export const test = base.extend<{ voice: VoiceProfileResponse }>({
     await use(page);
     expect(errors, 'application exceptions or failed API responses').toEqual([]);
   },
+  recordedVoice: [
+    async ({ request }, use) => {
+      const response = await request.post(`${API_URL}/profiles`, {
+        data: {
+          name: 'Campaign Narrator',
+          language: 'en',
+          voice_type: 'cloned',
+          default_engine: 'qwen',
+        },
+      });
+      await expect(response).toBeOK();
+      const voice: VoiceProfileResponse = await response.json();
+      try {
+        await expect(
+          await request.post(`${API_URL}/profiles/${voice.id}/samples`, {
+            multipart: {
+              reference_text: 'Hello Niamh today.',
+              file: { name: 'sample.wav', mimeType: 'audio/wav', buffer: sampleAudio() },
+            },
+          }),
+        ).toBeOK();
+        await use(voice);
+      } finally {
+        await expect(await request.delete(`${API_URL}/profiles/${voice.id}`)).toBeOK();
+      }
+    },
+    // Cold audio preprocessing may load the model libraries on the first upload.
+    { timeout: 90_000 },
+  ],
   voice: async ({ request }, use) => {
     const voice = await createVoice(request, 'Harbor Narrator');
     try {

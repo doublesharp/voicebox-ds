@@ -8,6 +8,7 @@ import pytest
 import soundfile as sf
 
 from backend.studio.jobs import StudioJobs
+from backend.studio.pronunciation import scan_script_jargon
 from backend.studio.storage import StudioStore, encode
 
 
@@ -21,6 +22,13 @@ def rule(source="API", replacement="A P I", **kwargs):
         "whole_word": True,
         **kwargs,
     }
+
+
+def test_jargon_suggestions_only_skip_terms_covered_for_that_passage():
+    passages = [{"text": "API API", "profile_id": "a"}, {"text": "API", "profile_id": "b"}]
+    rules = [rule(profile_id="a"), rule("api", case_sensitive=True)]
+    assert [(s["source"], s["count"]) for s in scan_script_jargon(passages, rules)] == [("API", 1)]
+    assert not scan_script_jargon(passages, [rule()])
 
 
 def capabilities(voice):
@@ -291,3 +299,79 @@ async def test_new_dictionary_prevents_inflight_generation_from_adopting(tmp_pat
     project = store.get_project(project["id"])
     assert len(project["takes"]) == 1
     assert project["document"]["passages"][0]["selected_take_id"] is None
+
+
+def test_word_guides_are_exclusive_to_the_matching_cloned_voice():
+    from backend.studio.pronunciation import pronunciation_input
+
+    guide = rule(replacement="", profile_id="voice", recording_asset_id="word")
+    fallback = rule(id="fallback")
+    rules = [fallback, guide]
+    assert pronunciation_input("API API.", rules, "voice", use_recordings=True) == (
+        "API API.", [{"asset_id": "word", "reference_text": "API"}]
+    )
+    assert pronunciation_input("API", rules, "other", use_recordings=True) == ("A P I", [])
+    assert pronunciation_input("API", rules, "voice", use_recordings=False) == ("A P I", [])
+
+
+def test_voice_sample_word_times_use_only_attached_audio_and_allow_manual_fallback(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from backend.services import transcribe
+    from backend.studio.api import make_router
+
+    store = StudioStore(tmp_path / "studio")
+    project = store.create_project("Voices", script="Hello Ada.")
+    ident = project["id"]
+    sample = tmp_path / "voice.wav"
+    sf.write(sample, np.full(24000, 0.1, dtype=np.float32), 24000)
+    source = store.add_asset(ident, sample)
+    unrelated = store.add_asset(ident, sample)
+    doc = project["document"]
+    line = doc["passages"][0]
+    line["profile_id"] = "voice"
+    line["voice_snapshot"] = {
+        "engine": "qwen", "voice_type": "cloned",
+        "samples": [{"asset_id": source["id"], "reference_text": "Hello Ada."}],
+    }
+
+    def persist():
+        with store.connect() as db:
+            db.execute("UPDATE projects SET document=? WHERE id=?", (encode(doc), ident))
+
+    persist()
+    initial = store.get_project(ident)
+    calls = []
+    words = [{"word": "Ada", "start": 0.5, "end": 0.9}]
+
+    async def recognize(path, duration, language):
+        calls.append((path, duration, language))
+        return {"words": words}
+
+    monkeypatch.setattr(transcribe, "recognize_words", recognize)
+    app = FastAPI()
+    app.include_router(make_router(store, jobs=object()))
+    client = TestClient(app)
+    url = f"/studio/v1/projects/{ident}/pronunciation-words"
+    body = {"passage_id": line["id"], "asset_id": source["id"]}
+    assert client.post(url, json={**body, "asset_id": unrelated["id"]}).status_code == 404
+    assert client.post(url, json={**body, "passage_id": "other"}).status_code == 404
+    assert not calls
+    assert client.post(url, json=body).json() == {"words": words}
+    assert calls == [(store.asset_path(source["id"]), 1, "en")]
+    assert store.get_project(ident) == initial
+
+    async def unavailable(*args):
+        raise ValueError("No cached model")
+
+    monkeypatch.setattr(transcribe, "recognize_words", unavailable)
+    assert client.post(url, json=body).json() == {"words": []}
+
+    async def changed(*args):
+        line["voice_snapshot"] = None
+        persist()
+        return {"words": words}
+
+    monkeypatch.setattr(transcribe, "recognize_words", changed)
+    assert client.post(url, json=body).status_code == 404

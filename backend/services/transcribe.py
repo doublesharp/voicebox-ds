@@ -6,7 +6,7 @@ import math
 from importlib.metadata import PackageNotFoundError, version
 from numbers import Real
 
-from ..backends import STTBackend, get_stt_backend
+from ..backends import STTBackend, WHISPER_HF_REPOS, get_stt_backend
 
 
 def get_whisper_model() -> STTBackend:
@@ -68,8 +68,15 @@ async def recognize_words(audio_path, duration, language=None, model_size=None):
     detailed = getattr(backend, "transcribe_detailed", None)
     if not callable(detailed):
         raise ValueError("Word timestamps are unavailable on this recognition backend")
-    if not backend.is_loaded() and not backend._is_model_cached(size):
-        raise ValueError("Download the selected Whisper model in Server → Models before speech review")
+    loaded = backend.is_loaded() and size == backend.model_size
+    if not loaded and not backend._is_model_cached(size):
+        # On a fresh start the default is base, even if another size is installed.
+        # Respect an explicit size and only choose among existing local snapshots.
+        size = None if model_size else next(
+            (key for key in WHISPER_HF_REPOS if key != size and backend._is_model_cached(key)), None
+        )
+        if size is None:
+            raise ValueError("Download the selected Whisper model in Server → Models before speech review")
     result = await detailed(str(audio_path), language=language, model_size=size)
     recognized = normalize_recognition(result, duration)
     try:

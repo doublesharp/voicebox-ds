@@ -89,7 +89,7 @@ export async function convertToWav(audioBlob: Blob): Promise<Blob> {
 /**
  * Convert AudioBuffer to WAV blob.
  */
-function audioBufferToWav(buffer: AudioBuffer): Blob {
+export function audioBufferToWav(buffer: AudioBuffer): Blob {
   const numberOfChannels = buffer.numberOfChannels;
   const sampleRate = buffer.sampleRate;
   const format = 1; // PCM

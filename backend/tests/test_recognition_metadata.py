@@ -82,6 +82,24 @@ async def test_cached_selected_model_returns_actual_words_and_unknown_revision(m
 
 
 @pytest.mark.asyncio
+async def test_word_timing_uses_an_installed_size_only_when_no_size_was_requested(monkeypatch):
+    model = SimpleNamespace(
+        model_size="base",
+        is_loaded=lambda: False,
+        _is_model_cached=lambda size: size == "large",
+        transcribe_detailed=AsyncMock(return_value={"text": "Ada", "segments": []}),
+    )
+    monkeypatch.setattr(transcribe, "get_whisper_model", lambda: model)
+    result = await transcribe.recognize_words("fixture.wav", 1, "en")
+    assert result["recognizer"]["model_size"] == "large"
+    model.transcribe_detailed.assert_awaited_once_with("fixture.wav", language="en", model_size="large")
+    model.is_loaded = lambda: True
+    with pytest.raises(ValueError, match="Download"):
+        await transcribe.recognize_words("fixture.wav", 1, "en", model_size="small")
+    assert model.transcribe_detailed.await_count == 1
+
+
+@pytest.mark.asyncio
 async def test_missing_package_metadata_is_recorded_as_unknown(monkeypatch):
     model = SimpleNamespace(
         model_size="base",

@@ -493,7 +493,7 @@ function ProjectWorkspace({
     projectTools.push({
       label: 'Pronunciation',
       icon: BookOpen,
-      hint: 'Preview word replacements and edit the pronunciation dictionary.',
+      hint: 'Learn from a voice sample or edit the pronunciation dictionary.',
       run: () => {
         if (toolsButton.current) openPronunciation(toolsButton.current);
       },

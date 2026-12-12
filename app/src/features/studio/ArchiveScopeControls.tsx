@@ -70,8 +70,9 @@ export function ArchiveScopeControls({
       </p>
       {!value.include_regeneration_references && (
         <p className="studio-note">
-          Included recordings will still play. Reassign a voice with reference audio to generate new
-          takes after reopening. Recorded models may need to be installed separately.
+          Pronunciation guides remain in the archive. Included recordings will still play. Reassign
+          a voice with reference audio to generate new takes after reopening. Recorded models may
+          need to be installed separately.
         </p>
       )}
     </fieldset>

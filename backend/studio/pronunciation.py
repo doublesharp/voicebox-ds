@@ -84,10 +84,11 @@ def _suggest_spoken(token: str, category: str) -> str:
 
 def scan_script_jargon(passages: list[dict], existing_rules: list[dict] | None = None) -> list[dict]:
     """Identify acronyms, hex literals, units, and identifiers not covered by current rules."""
-    existing_sources = {
-        (r.get("source", "") if r.get("case_sensitive") else r.get("source", "").lower())
-        for r in (existing_rules or [])
-    }
+    covered = set()
+    for rule in existing_rules or []:
+        source = rule.get("source", "")
+        exact = bool(rule.get("case_sensitive"))
+        covered.add((rule.get("profile_id"), exact, source if exact else source.lower()))
     counts: dict[str, dict] = {}
     for passage in passages:
         text = passage.get("text") or ""
@@ -98,7 +99,10 @@ def scan_script_jargon(passages: list[dict], existing_rules: list[dict] | None =
                 token = match.group(0)
                 if category == "acronym" and token in _COMMON_SHORT_CAPS:
                     continue
-                if token in existing_sources or token.lower() in existing_sources:
+                if any(
+                    (scope, True, token) in covered or (scope, False, token.lower()) in covered
+                    for scope in (None, passage.get("profile_id"))
+                ):
                     continue
                 entry = counts.get(token)
                 if entry is None:

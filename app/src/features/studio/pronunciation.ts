@@ -35,10 +35,11 @@ export function previewPronunciation(
   useRecordings = false,
 ) {
   const applicable = rules
-    .filter((rule) =>
-      rule.source &&
-      (rule.replacement.trim() || (useRecordings && rule.recording_asset_id)) &&
-      (!rule.profile_id || rule.profile_id === profileId),
+    .filter(
+      (rule) =>
+        rule.source &&
+        (rule.replacement.trim() || (useRecordings && rule.recording_asset_id)) &&
+        (!rule.profile_id || rule.profile_id === profileId),
     )
     .slice()
     .sort(
@@ -77,7 +78,13 @@ export function previewPronunciation(
       output.push(match.replacement.trim() ? match.replacement : source);
       if (useRecordings && match.recording_asset_id) recordings.add(match.id);
       if (match.replacement.trim()) {
-        substitutions.push({ rule_id: match.id, source, replacement: match.replacement, start: index, end });
+        substitutions.push({
+          rule_id: match.id,
+          source,
+          replacement: match.replacement,
+          start: index,
+          end,
+        });
       }
       index = end;
     } else {
@@ -181,13 +188,22 @@ function suggestSpoken(token: string, category: JargonSuggestion['category']) {
   return token;
 }
 
+export function coveredTerms(rules: PronunciationRule[], profileId?: string | null) {
+  const exact = new Set<string>();
+  const folded = new Set<string>();
+  for (const rule of rules) {
+    if (rule.profile_id && rule.profile_id !== profileId) continue;
+    if (rule.case_sensitive) exact.add(rule.source);
+    else folded.add(rule.source.toLowerCase());
+  }
+  return (term: string) => exact.has(term) || folded.has(term.toLowerCase());
+}
+
 export function scanScriptJargon(
-  passages: Array<{ text: string }>,
+  passages: Array<{ text: string; profile_id?: string | null }>,
   existingRules: PronunciationRule[],
 ): JargonSuggestion[] {
-  const existing = new Set(
-    existingRules.map((rule) => (rule.case_sensitive ? rule.source : rule.source.toLowerCase())),
-  );
+  const byVoice = new Map<string | null, ReturnType<typeof coveredTerms>>();
   const patterns: Array<[JargonSuggestion['category'], RegExp]> = [
     ['hex', /\b0x[0-9A-Fa-f]{2,}\b/g],
     ['unit', /\b\d+(?:\.\d+)?\s?(?:kHz|MHz|GHz|kbps|ms|us|μs|mW|mA|kB|MB|GB)\b/g],
@@ -196,13 +212,16 @@ export function scanScriptJargon(
   ];
   const counts = new Map<string, JargonSuggestion>();
   for (const passage of passages) {
+    const profile = passage.profile_id ?? null;
+    const covered = byVoice.get(profile) ?? coveredTerms(existingRules, profile);
+    byVoice.set(profile, covered);
     const cleaned = (passage.text || '').replace(/\[[^\]]*\]/g, ' ');
     for (const [category, regex] of patterns) {
       regex.lastIndex = 0;
       for (const match of cleaned.matchAll(regex)) {
         const token = match[0];
         if (category === 'acronym' && COMMON_SHORT_CAPS.has(token)) continue;
-        if (existing.has(token) || existing.has(token.toLowerCase())) continue;
+        if (covered(token)) continue;
         const current = counts.get(token);
         if (current) {
           current.count += 1;
@@ -235,13 +254,73 @@ export function parsePronunciationImport(raw: string, makeId: () => string): Pro
     const rec = item as Record<string, unknown>;
     if (typeof rec.source !== 'string' || typeof rec.replacement !== 'string')
       throw new Error('Each imported rule must include string source and replacement fields.');
-    return {
-      id: typeof rec.id === 'string' && rec.id.trim() ? rec.id : makeId(),
+    if (
+      (rec.profile_id != null &&
+        (typeof rec.profile_id !== 'string' ||
+          !rec.profile_id.trim() ||
+          [...rec.profile_id].length > 200)) ||
+      (rec.case_sensitive !== undefined && typeof rec.case_sensitive !== 'boolean') ||
+      (rec.whole_word !== undefined && typeof rec.whole_word !== 'boolean')
+    )
+      throw new Error('Check the voice and matching options in the imported rules.');
+    const rule = {
+      id:
+        typeof rec.id === 'string' && rec.id.trim() && [...rec.id].length <= 120
+          ? rec.id
+          : makeId(),
       source: rec.source,
       replacement: rec.replacement,
-      profile_id: typeof rec.profile_id === 'string' && rec.profile_id ? rec.profile_id : null,
+      profile_id: rec.profile_id ?? null,
       case_sensitive: typeof rec.case_sensitive === 'boolean' ? rec.case_sensitive : false,
       whole_word: typeof rec.whole_word === 'boolean' ? rec.whole_word : true,
     };
+    const invalid = pronunciationError([rule]);
+    if (invalid) throw new Error('Each imported rule needs written text and a valid spoken alias.');
+    return rule;
   });
+}
+
+export function exportPronunciationAliases(rules: PronunciationRule[]) {
+  return JSON.stringify(
+    {
+      version: 1,
+      rules: rules
+        .filter((rule) => rule.replacement.trim())
+        .map(({ source, replacement, profile_id, case_sensitive, whole_word }) => ({
+          source,
+          replacement,
+          profile_id,
+          case_sensitive,
+          whole_word,
+        })),
+    },
+    null,
+    2,
+  );
+}
+
+export function mergePronunciationAliases(
+  rules: PronunciationRule[],
+  imported: PronunciationRule[],
+  makeId: () => string,
+) {
+  const merged = [...rules];
+  for (const item of imported) {
+    if (merged.length >= 200) break;
+    if (
+      merged.some(
+        (rule) =>
+          rule.profile_id === item.profile_id &&
+          rule.whole_word === item.whole_word &&
+          rule.case_sensitive === item.case_sensitive &&
+          (rule.case_sensitive
+            ? rule.source === item.source
+            : rule.source.toLowerCase() === item.source.toLowerCase()),
+      )
+    )
+      continue;
+    const id = merged.some((rule) => rule.id === item.id) ? makeId() : item.id;
+    merged.push({ ...item, id });
+  }
+  return merged;
 }

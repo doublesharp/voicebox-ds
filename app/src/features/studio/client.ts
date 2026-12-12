@@ -170,6 +170,17 @@ export class StudioClient implements StudioTransport {
   assetAudio(id: string) {
     return this.url(`/assets/${encodeURIComponent(id)}/audio`);
   }
+  pronunciationWords(projectId: string, passageId: string, assetId: string, signal: AbortSignal) {
+    return this.request<{ words: import('./speech-review-client').RecognizedWord[] }>(
+      `/projects/${encodeURIComponent(projectId)}/pronunciation-words`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passage_id: passageId, asset_id: assetId }),
+        signal,
+      },
+    );
+  }
   auditionLevel(id: string, signal?: AbortSignal) {
     return this.request<AuditionLevel>(`/assets/${encodeURIComponent(id)}/audition-level`, {
       signal,
@@ -198,9 +209,9 @@ export class StudioClient implements StudioTransport {
   uploadAsset(id: string, file: File) {
     return this.upload<StudioAsset>(`/projects/${encodeURIComponent(id)}/assets`, file);
   }
-  async download(url: string) {
+  async download(url: string, signal?: AbortSignal) {
     const fetcher = this.fetcher;
-    const response = await fetcher(url);
+    const response = await fetcher(url, { signal });
     if (!response.ok)
       throw new StudioApiError(`Download failed (${response.status})`, response.status);
     return response.blob();

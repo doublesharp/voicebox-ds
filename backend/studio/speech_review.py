@@ -241,8 +241,55 @@ class ReviewRequest(BaseModel):
     take_id: str = Field(min_length=1, max_length=200)
 
 
+class GuideRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    passage_id: str = Field(min_length=1, max_length=200)
+    asset_id: str = Field(min_length=1, max_length=200)
+
+
+def _guide_sample(project, body):
+    from .pronunciation import supports_pronunciation_recordings
+
+    passage = next((p for p in project["document"]["passages"] if p["id"] == body.passage_id), None)
+    voice = passage and passage.get("voice_snapshot")
+    if not supports_pronunciation_recordings(voice) or not any(
+        s["asset_id"] == body.asset_id for s in voice.get("samples", [])
+    ):
+        raise NotFound("Choose a reference sample from the assigned Qwen voice")
+    asset = next((a for a in project["assets"] if a["id"] == body.asset_id), None)
+    if not asset:
+        raise NotFound("Voice reference audio is unavailable")
+    return asset, passage["language"]
+
+
 def make_speech_router(store):
     router = APIRouter()
+
+    @router.post("/projects/{project_id}/pronunciation-words")
+    async def pronunciation_words(project_id: str, body: GuideRequest):
+        """Find selectable words in an assigned sample, without downloading a recognizer."""
+        from ..services import transcribe
+        from ..utils.async_work import run_blocking
+
+        try:
+            project = await run_blocking(store.get_project, project_id)
+            asset, language = _guide_sample(project, body)
+            path = await run_blocking(store.asset_path, asset["id"])
+            if not 0 < asset["duration"] <= 120:
+                raise HTTPException(422, "Choose a sample of up to two minutes")
+            try:
+                result = await transcribe.recognize_words(path, asset["duration"], language)
+            except ValueError:
+                # Some engines lack word timestamps or have no local model.
+                return {"words": []}
+            except Exception as exc:
+                raise HTTPException(503, "Could not find word times. Select the audio manually.") from exc
+            current = await run_blocking(store.get_project, project_id)
+            if _guide_sample(current, body) != (asset, language):
+                raise HTTPException(409, "The voice sample changed. Select it again.")
+            return {"words": result["words"]}
+        except NotFound as exc:
+            raise HTTPException(404, str(exc)) from exc
 
     @router.post("/projects/{project_id}/speech-review")
     async def recognize(project_id: str, body: ReviewRequest):

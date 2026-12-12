@@ -4,40 +4,8 @@ import type {
   GenerationRequest,
   HistoryResponse,
   ModelStatus,
-  VoiceProfileResponse,
 } from '../app/src/lib/api/types';
-import { API_URL, capture, sampleAudio, test } from './fixtures';
-
-const deliveryTest = test.extend<{ recordedVoice: VoiceProfileResponse }>({
-  recordedVoice: [
-    async ({ request }, use) => {
-      const response = await request.post(`${API_URL}/profiles`, {
-        data: {
-          name: 'Campaign Narrator',
-          language: 'en',
-          voice_type: 'cloned',
-          default_engine: 'qwen',
-        },
-      });
-      await expect(response).toBeOK();
-      const voice: VoiceProfileResponse = await response.json();
-      try {
-        await expect(
-          await request.post(`${API_URL}/profiles/${voice.id}/samples`, {
-            multipart: {
-              reference_text: 'This is a narration sample.',
-              file: { name: 'sample.wav', mimeType: 'audio/wav', buffer: sampleAudio() },
-            },
-          }),
-        ).toBeOK();
-        await use(voice);
-      } finally {
-        await expect(await request.delete(`${API_URL}/profiles/${voice.id}`)).toBeOK();
-      }
-    },
-    { timeout: 30_000 },
-  ],
-});
+import { API_URL, capture, test as deliveryTest, sampleAudio } from './fixtures';
 
 deliveryTest(
   'preview, compare, and save the delivery for a recorded voice',
