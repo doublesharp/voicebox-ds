@@ -28,6 +28,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useServerStore } from '@/stores/serverStore';
+import { CreatorStart, EpubImport, type Format, formats } from './CreatorStart';
 import { type LegacyStory, StudioClient } from './client';
 import { splitScriptWithChapters } from './domain';
 import { StorageCleanupDialog } from './StorageCleanupDialog';
@@ -54,6 +55,8 @@ export function ProjectsPage() {
   const [name, setName] = useState('');
   const [label, setLabel] = useState('');
   const [script, setScript] = useState('');
+  const [format, setFormat] = useState<Format>('audio');
+  const [bookPending, setBookPending] = useState(false);
   const [language, setLanguage] = useState('en');
   const archiveInput = useRef<HTMLInputElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -147,7 +150,7 @@ export function ProjectsPage() {
         ? Date.parse(b.updated_at) - Date.parse(a.updated_at)
         : a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
     );
-  const paragraphs = splitScriptWithChapters(script);
+  const paragraphs = useMemo(() => splitScriptWithChapters(script), [script]);
   const hasChapters = paragraphs.some((item) => item.chapter);
   const missingNarration = !!script.trim() && !paragraphs.length;
   const projectMenus = (
@@ -183,7 +186,7 @@ export function ProjectsPage() {
         <header className="studio-landing-header">
           <div>
             <h1>Projects</h1>
-            <p className="studio-note">Write a script, mix audio and review each version.</p>
+            <p className="studio-note">Create a video, narrate a book or mix audio.</p>
           </div>
           <div className="studio-project-actions">
             {!toolbarTarget && projectMenus}
@@ -195,7 +198,7 @@ export function ProjectsPage() {
           </div>
         </header>
         <DialogContent
-          className="studio studio-modal"
+          className="studio studio-modal creator-modal"
           aria-describedby={undefined}
           onCloseAutoFocus={(event) => {
             if (toolbarTarget && desktopCreateButton.current) {
@@ -210,10 +213,11 @@ export function ProjectsPage() {
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              if (missingNarration) return;
+              if (missingNarration || bookPending) return;
               void openProject(() =>
                 client.createProject({
                   name: name.trim(),
+                  ...(format === 'audio' ? {} : { production: format }),
                   client_label: label.trim() || undefined,
                   script: hasChapters ? paragraphs.map((part) => part.text).join('\n\n') : script,
                   ...(hasChapters ? { chapters: paragraphs.map((part) => part.chapter) } : {}),
@@ -222,6 +226,19 @@ export function ProjectsPage() {
               );
             }}
           >
+            <fieldset className="creator-formats" aria-label="Project type">
+              {formats.map(({ id, title, icon: Icon }) => (
+                <button
+                  type="button"
+                  key={id}
+                  aria-pressed={format === id}
+                  onClick={() => setFormat(id)}
+                >
+                  <Icon size={17} />
+                  {title}
+                </button>
+              ))}
+            </fieldset>
             <Field label="Project name">
               <Input
                 autoFocus
@@ -231,6 +248,20 @@ export function ProjectsPage() {
                 maxLength={200}
               />
             </Field>
+            {format === 'audiobook' && (
+              <EpubImport
+                key={serverUrl}
+                client={client}
+                onPending={setBookPending}
+                hasScript={!!script.trim()}
+                onImport={(title, content) => {
+                  setName((prev) => (prev.trim() ? prev : title));
+                  setScript((prev) =>
+                    prev.trim() ? [prev.trim(), content].join('\n\n') : content,
+                  );
+                }}
+              />
+            )}
             <Field
               label="Script"
               hint="Use ## for a chapter title. Leave blank to start with audio."
@@ -239,7 +270,11 @@ export function ProjectsPage() {
                 value={script}
                 onChange={(e) => setScript(e.target.value)}
                 rows={5}
-                placeholder="Separate passages with a blank line."
+                placeholder={
+                  format === 'video'
+                    ? 'One scene per paragraph. Leave a blank line between scenes.'
+                    : 'Separate passages with a blank line.'
+                }
               />
             </Field>
             {missingNarration && (
@@ -251,13 +286,16 @@ export function ProjectsPage() {
                   {paragraphs.length} {paragraphs.length === 1 ? 'passage' : 'passages'}
                 </summary>
                 <ol>
-                  {paragraphs.map(({ text, chapter }, index) => (
+                  {paragraphs.slice(0, 20).map(({ text, chapter }, index) => (
                     <li key={`${index}-${text.slice(0, 20)}`}>
                       {chapter && <strong>[{chapter}] </strong>}
                       {text}
                     </li>
                   ))}
                 </ol>
+                {paragraphs.length > 20 && (
+                  <p className="studio-note">Showing the first 20 passages.</p>
+                )}
               </details>
             )}
             <details className="studio-project-options">
@@ -283,7 +321,7 @@ export function ProjectsPage() {
             <button
               className="studio-primary"
               type="submit"
-              disabled={busy || !name.trim() || !language.trim() || missingNarration}
+              disabled={busy || !name.trim() || !language.trim() || missingNarration || bookPending}
             >
               {busy ? 'Creating…' : 'Create project'}
             </button>
@@ -397,6 +435,14 @@ export function ProjectsPage() {
         </div>
       )}
       {busy && !createOpen && !storyOpen && <output>Importing project…</output>}
+      {!loading && !error && !projects.length && (
+        <CreatorStart
+          onChoose={(id) => {
+            setFormat(id);
+            setCreateOpen(true);
+          }}
+        />
+      )}
       {loading ? (
         <p aria-live="polite" className="studio-loading">
           Loading projects…
@@ -433,14 +479,13 @@ export function ProjectsPage() {
         </div>
       ) : (
         !error && (
-          <div className="studio-project-empty">
-            <FolderOpen size={30} aria-hidden="true" />
-            <h2>{query ? 'No matching projects' : 'No projects yet'}</h2>
+          <div className={query ? 'studio-project-empty' : 'creator-resume'}>
+            {query && <h2>No matching projects</h2>}
             {query ? (
               <output>Try a different project or client name.</output>
             ) : (
               <>
-                <p>Start a new project from a script or audio, or bring in existing work.</p>
+                <p className="studio-note">Already started?</p>
                 <div className="studio-start-actions">
                   <StudioButton disabled={busy} onClick={() => setStoryOpen(true)}>
                     <BookOpen size={16} /> Copy from Story

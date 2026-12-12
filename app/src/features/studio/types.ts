@@ -48,7 +48,9 @@ export interface StudioClip {
   fade_out_total_samples?: number;
   fade_out_offset_samples?: number;
 }
+export type ProductionKind = 'video' | 'audiobook';
 export interface StudioDocument {
+  production?: { kind: ProductionKind; cues: Record<string, string> };
   schema_version: 1;
   sample_rate: 48000;
   channels: 2;
@@ -191,6 +193,7 @@ export interface StudioEngine {
   commercial_use: 'allowed' | 'restricted' | 'unknown';
 }
 export type StudioCommandType =
+  | 'set_production_cue'
   | 'set_pronunciation_rules'
   | 'set_video_reference'
   | 'set_scene_target'

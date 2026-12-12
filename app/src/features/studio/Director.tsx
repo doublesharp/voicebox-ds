@@ -28,7 +28,7 @@ export function Director({
   const studio = useStudio();
   const { project, session, save, selectedPassageId, profiles, engines, client } = studio;
   const [count, setCount] = useState<1 | 2 | 3>(1);
-  const [adopt, setAdopt] = useState(false);
+  const [adoptPreference, setAdopt] = useState<boolean | null>(null);
   const [commercialOnly, setCommercialOnly] = useState(false);
   const { request, rejected, discardRejected, error: submissionError, submit } = submission;
   const commercialFilter = request ? request.commercial_only === true : commercialOnly;
@@ -123,6 +123,8 @@ export function Director({
     : [passage.id];
   const firstTake =
     count === 1 && !project.takes.some((take) => selectedIds.includes(take.passage_id));
+  // A first narration pass can fill empty passages. Later alternatives stay unselected.
+  const adopt = adoptPreference ?? (!!project.document.production && firstTake);
   const missingReferences = project.document.passages.some(
     (item) =>
       selectedIds.includes(item.id) && hasMissingRegenerationReferences(item.voice_snapshot),

@@ -4,6 +4,7 @@ import { EffectsChainEditor } from '@/components/Effects/EffectsChainEditor';
 import { Input } from '@/components/ui/input';
 import { readStudioPlayhead, useStudio, useStudioPlayhead } from './context';
 import { clipFrames, formatTime, timelineEnd, toSamples } from './domain';
+import { PassageCue } from './ProductionGuide';
 import type { StudioClip } from './types';
 import { Field, NumberField, StudioButton } from './ui';
 import { Waveform } from './Waveform';
@@ -296,6 +297,8 @@ export function ClipInspector() {
       </p>
     );
   const asset = project.assets.find((a) => a.id === clip.asset_id);
+  const index = project.document.passages.findIndex((p) => p.id === clip.passage_id);
+  const passage = project.document.passages[index];
   const duration = asset ? clipFrames(clip, asset) / project.document.sample_rate : 0;
   const update = (field: keyof StudioClip, value: number) => {
     if (clip[field] !== value)
@@ -328,6 +331,9 @@ export function ClipInspector() {
         Clean source stays intact. Source trims and fixed starts are independent of passage take
         selection.
       </p>
+      {project.document.production && passage && (
+        <PassageCue key={clip.id} passage={passage} index={index} text={passage.text} />
+      )}
       <Field label="Clip track">
         <select
           value={clip.track_id}

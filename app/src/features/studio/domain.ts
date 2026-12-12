@@ -223,6 +223,6 @@ export function isJobActive(status: string) {
 }
 export function formatTime(seconds: number) {
   if (!Number.isFinite(seconds)) return '0:00.0';
-  const s = Math.max(0, seconds);
-  return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+  const tenths = Math.round(Math.max(0, seconds) * 10);
+  return `${Math.floor(tenths / 600)}:${((tenths % 600) / 10).toFixed(1).padStart(4, '0')}`;
 }

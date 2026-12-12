@@ -20,6 +20,7 @@ class Create(BaseModel):
     client_label: str | None = None
     script: str = ""
     chapters: list[StrictStr | None] | None = None
+    production: Literal["video", "audiobook"] | None = None
     language: str = "en"
 
 
@@ -87,6 +88,10 @@ def make_router(store, jobs=None):
         from .delivery import StudioDelivery
 
         return StudioDelivery(store)
+
+    from .creator_export import creator_router
+
+    router.include_router(creator_router(store, get_delivery))
 
     def call(fn, *args, **kwargs):
         try:
@@ -238,6 +243,16 @@ def make_router(store, jobs=None):
             filename="studio.zip",
             background=BackgroundTask(target.unlink, missing_ok=True),
         )
+
+    @router.post("/imports/epub")
+    def read_epub(file: UploadFile = File(...)):
+        from .ebook import parse_epub
+
+        limit = 64 * 1024 * 1024
+        data = file.file.read(limit + 1)
+        if len(data) > limit:
+            raise HTTPException(413, detail="Choose an EPUB of 64 MB or less.")
+        return call(parse_epub, data)
 
     @router.post("/imports/archive")
     async def import_project(file: UploadFile = File(...)):

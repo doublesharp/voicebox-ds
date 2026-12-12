@@ -32,6 +32,14 @@ export class StudioApiError extends Error {
     this.name = 'StudioApiError';
   }
 }
+export interface VideoScene {
+  id: string;
+  start: number;
+  end: number;
+  title: string;
+  text: string;
+  cue: string;
+}
 export class StudioClient implements StudioTransport {
   readonly baseUrl: string;
   constructor(
@@ -88,6 +96,7 @@ export class StudioClient implements StudioTransport {
     client_label?: string;
     script?: string;
     chapters?: Array<string | null>;
+    production?: import('./types').ProductionKind;
     language?: string;
   }) {
     return this.post<StudioProject>('/projects', input);
@@ -203,6 +212,32 @@ export class StudioClient implements StudioTransport {
   }
   importArchive(file: File) {
     return this.upload<StudioProject>('/imports/archive', file);
+  }
+  videoScenes(id: string) {
+    return this.request<{ items: VideoScene[] }>(`/deliverables/${encodeURIComponent(id)}/scenes`);
+  }
+  async exportVideo(id: string, files: File[]) {
+    const body = new FormData();
+    for (const file of files) body.append('visuals', file);
+    const fetcher = this.fetcher;
+    const response = await fetcher(this.url(`/deliverables/${encodeURIComponent(id)}/video`), {
+      method: 'POST',
+      body,
+    });
+    if (!response.ok) {
+      const problem = await response.json().catch(() => ({}));
+      throw new StudioApiError(
+        typeof problem.detail === 'string' ? problem.detail : 'Could not create this video.',
+        response.status,
+      );
+    }
+    return response.blob();
+  }
+  importEpub(file: File) {
+    return this.upload<{ title: string; chapters: Array<{ title: string; text: string }> }>(
+      '/imports/epub',
+      file,
+    );
   }
   importStory(id: string) {
     return this.post<StudioProject>(`/imports/story/${encodeURIComponent(id)}`, {});

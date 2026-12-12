@@ -114,8 +114,10 @@ def _validate_document(doc, assets, takes):
     tracks = _records(doc.get("tracks"), "track")
     clips = _records(doc.get("clips"), "clip")
     from .captions import validate_caption_document
+    from .production import validate_production
     from .pronunciation import validate_rules
 
+    validate_production(doc)
     for rule in validate_rules(doc.get("pronunciation_rules", [])):
         recording = rule.get("recording_asset_id")
         if recording is not None and recording not in assets:

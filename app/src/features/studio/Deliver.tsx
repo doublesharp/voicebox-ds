@@ -13,6 +13,7 @@ import {
   archiveScopeQuery,
   completeArchiveScope,
 } from './ArchiveScopeControls';
+import { CreatorExport } from './CreatorExport';
 import { useStudio } from './context';
 import { isJobActive, preflight, staleRecordings } from './domain';
 import { operationId } from './session';
@@ -184,6 +185,14 @@ export function Deliver({
         )}
         {(revision || request) && (
           <div className="studio-deliver-options">
+            {checkpoint.document?.production &&
+              !files.some((file) => file.format === 'wav' && file.kind === 'mix') && (
+                <p className="studio-note">
+                  {checkpoint.document.production.kind === 'video'
+                    ? 'Render a stereo WAV mix to pair visuals with the narration and export an MP4.'
+                    : 'Render a stereo WAV mix to export an M4B with chapter titles.'}
+                </p>
+              )}
             <div className="studio-field-grid">
               <Field label="Output">
                 <select
@@ -413,6 +422,13 @@ export function Deliver({
                 <Download size={14} /> Save a copy
               </StudioButton>
             </div>
+            {file.format === 'wav' && file.kind === 'mix' && checkpoint.document?.production && (
+              <CreatorExport
+                file={file}
+                kind={checkpoint.document.production.kind}
+                name={safeName}
+              />
+            )}
             {file.measurements && (
               <details>
                 <summary>Measurements</summary>

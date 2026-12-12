@@ -89,6 +89,8 @@ def import_archive(store, archive_path):
             for clip in value["clips"]:
                 for key in ("id", "asset_id", "take_id", "passage_id", "track_id"):
                     clip[key] = ref(clip.get(key))
+            if "production" in value:
+                value["production"]["cues"] = {ref(key): note for key, note in value["production"]["cues"].items()}
             if "scene_targets" in value:
                 value["scene_targets"] = {ref(key): target for key, target in value["scene_targets"].items()}
             if value.get("captions"):

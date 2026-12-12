@@ -146,7 +146,7 @@ class StudioStore:
         db.row_factory = sqlite3.Row
         return db
 
-    def create_project(self, name, client_label=None, script="", language="en", chapters=None):
+    def create_project(self, name, client_label=None, script="", language="en", chapters=None, production=None):
         if (
             not isinstance(name, str)
             or not name.strip()
@@ -155,6 +155,12 @@ class StudioStore:
             or not language.strip()
         ):
             raise ValueError("Name, script and language must be valid strings")
+        doc = document(script, language, chapters)
+        if production is not None:
+            from .production import validate_production
+
+            doc["production"] = {"kind": production, "cues": {}}
+            validate_production(doc)
         identifier, timestamp = uid(), now()
         with self.connect() as db:
             db.execute(
@@ -166,7 +172,7 @@ class StudioStore:
                     0,
                     timestamp,
                     timestamp,
-                    encode(document(script, language, chapters)),
+                    encode(doc),
                     "[]",
                     "[]",
                 ),
@@ -434,7 +440,11 @@ class StudioStore:
             ids = payload.get("passage_ids", []) if kind == "assign_voice" else [payload.get("passage_id")]
             if any(find(passages, ident)["locked"] for ident in ids):
                 raise ValueError("Passage is locked")
-        if kind == "set_pronunciation_rules":
+        if kind == "set_production_cue":
+            from .production import edit_production
+
+            edit_production(doc, payload)
+        elif kind == "set_pronunciation_rules":
             from .pronunciation import apply_pronunciation_command
 
             apply_pronunciation_command(doc, payload)
@@ -516,6 +526,7 @@ class StudioStore:
             passages.remove(p)
             doc["clips"] = [c for c in clips if c["passage_id"] != p["id"]]
             doc.get("scene_targets", {}).pop(p["id"], None)
+            doc.get("production", {}).get("cues", {}).pop(p["id"], None)
         elif kind == "reorder_passages":
             ids = payload.get("passage_ids")
             if not isinstance(ids, list) or len(ids) != len(passages) or set(ids) != {p["id"] for p in passages}:

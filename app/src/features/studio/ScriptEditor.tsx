@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useStudio } from './context';
 import { isJobActive, splitScriptWithChapters, takeChange } from './domain';
+import { PassageCue, ProductionGuide } from './ProductionGuide';
 import { EmptyState, Field, StudioButton } from './ui';
 
 export function ScriptEditor({
@@ -56,6 +57,9 @@ export function ScriptEditor({
   };
   return (
     <section className="studio-script" aria-label="Script editor">
+      {project.document.production && (
+        <ProductionGuide openSettings={onOpenPassageSettings} goToMix={onGoToMix} />
+      )}
       <Dialog open={pasteOpen} onOpenChange={setPasteOpen}>
         {passages.length > 0 ? (
           <header className="studio-section-title studio-script-toolbar">
@@ -274,6 +278,9 @@ export function ScriptEditor({
                 </details>
               )}
               <div className="studio-passage-footer">
+                {project.document.production && (
+                  <PassageCue passage={passage} index={index} text={currentText} />
+                )}
                 {takeCount > 0 && (
                   <button
                     className="studio-text-button"
