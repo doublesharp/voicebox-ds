@@ -74,6 +74,15 @@ class StudioJobs:
                 p = copy.deepcopy(p)
                 if phrase_text is not None:
                     p["text"] = phrase_text
+                    offset = original_text.find(phrase_text)
+                    if offset >= 0 and original_text.count(phrase_text) == 1:
+                        from .pronunciation import checked_tags
+
+                        p["pronunciation_tags"] = checked_tags(p, rules, [
+                            dict(t, start=t["start"] - offset) for t in p.get("pronunciation_tags", [])
+                        ], prune=True)
+                    else:
+                        p.pop("pronunciation_tags", None)
                 spoken, pronunciation_recordings = passage_pronunciation(p, rules)
                 caps, effective = freeze_passage({**p, "text": spoken}, self.capability_resolver)
                 if commercial_only and caps.get("commercial_use") != "allowed":

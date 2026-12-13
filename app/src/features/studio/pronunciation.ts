@@ -1,4 +1,31 @@
+export function mentions(text: string, source: string) {
+  if (!source) return [];
+  const letters = [...text],
+    size = [...source].length;
+  const result = [];
+  const word = (v?: string) => !!v && /[\p{L}\p{N}_]/u.test(v);
+  for (let start = 0; start <= letters.length - size; start++) {
+    if (word(letters[start - 1]) || word(letters[start + size])) continue;
+    const term = letters.slice(start, start + size).join('');
+    if (term.toLowerCase() !== source.toLowerCase()) continue;
+    const end = start + size;
+    result.push({
+      start,
+      end,
+      text: term,
+      before: letters.slice(Math.max(0, start - 38), start).join(''),
+      after: letters.slice(end, end + 38).join(''),
+    });
+  }
+  return result;
+}
+
+export interface PronunciationTag {
+  start: number;
+  rule_id: string;
+}
 export interface PronunciationRule {
+  context?: string;
   id: string;
   source: string;
   replacement: string;
@@ -13,6 +40,8 @@ export function pronunciationError(rules: PronunciationRule[]) {
   const ids = new Set<string>();
   for (const rule of rules) {
     if (
+      (rule.context !== undefined &&
+        (!rule.context.trim() || [...rule.context].length > 80 || /[\p{C}]/u.test(rule.context))) ||
       !rule.id ||
       ids.has(rule.id) ||
       !rule.source.trim() ||
@@ -33,6 +62,7 @@ export function previewPronunciation(
   rules: PronunciationRule[],
   profileId: string | null,
   useRecordings = false,
+  tags: PronunciationTag[] = [],
 ) {
   const applicable = rules
     .filter(
@@ -47,6 +77,11 @@ export function previewPronunciation(
         [...b.source].length - [...a.source].length ||
         Number(a.profile_id === null) - Number(b.profile_id === null),
     );
+  const contexts = new Map(applicable.filter((r) => r.context).map((r) => [r.id, r]));
+  const defaults = applicable.filter((r) => !r.context);
+  const tagged = new Map(
+    tags.filter((t) => contexts.has(t.rule_id)).map((t) => [t.start, contexts.get(t.rule_id)]),
+  );
   const input = [...text];
   const output: string[] = [];
   const recordings = new Set<string>();
@@ -60,9 +95,15 @@ export function previewPronunciation(
   const word = (character: string) => /[\p{L}\p{N}_]/u.test(character);
   let index = 0;
   while (index < input.length) {
-    const match = applicable.find((rule) => {
+    const selected = tagged.get(index);
+    const match = (selected ? [selected, ...defaults] : defaults).find((rule) => {
       const end = index + [...rule.source].length;
-      if (end > input.length) return false;
+      if (
+        end > input.length ||
+        (rule !== selected &&
+          tags.some((t) => t.start > index && t.start < end && tagged.has(t.start)))
+      )
+        return false;
       const actual = input.slice(index, end).join('');
       return (
         (rule.case_sensitive
@@ -192,7 +233,7 @@ export function coveredTerms(rules: PronunciationRule[], profileId?: string | nu
   const exact = new Set<string>();
   const folded = new Set<string>();
   for (const rule of rules) {
-    if (rule.profile_id && rule.profile_id !== profileId) continue;
+    if (rule.context || (rule.profile_id && rule.profile_id !== profileId)) continue;
     if (rule.case_sensitive) exact.add(rule.source);
     else folded.add(rule.source.toLowerCase());
   }
@@ -255,6 +296,7 @@ export function parsePronunciationImport(raw: string, makeId: () => string): Pro
     if (typeof rec.source !== 'string' || typeof rec.replacement !== 'string')
       throw new Error('Each imported rule must include string source and replacement fields.');
     if (
+      (rec.context !== undefined && typeof rec.context !== 'string') ||
       (rec.profile_id != null &&
         (typeof rec.profile_id !== 'string' ||
           !rec.profile_id.trim() ||
@@ -268,6 +310,7 @@ export function parsePronunciationImport(raw: string, makeId: () => string): Pro
         typeof rec.id === 'string' && rec.id.trim() && [...rec.id].length <= 120
           ? rec.id
           : makeId(),
+      ...(typeof rec.context === 'string' ? { context: rec.context } : {}),
       source: rec.source,
       replacement: rec.replacement,
       profile_id: rec.profile_id ?? null,
@@ -286,7 +329,8 @@ export function exportPronunciationAliases(rules: PronunciationRule[]) {
       version: 1,
       rules: rules
         .filter((rule) => rule.replacement.trim())
-        .map(({ source, replacement, profile_id, case_sensitive, whole_word }) => ({
+        .map(({ source, replacement, profile_id, case_sensitive, whole_word, context }) => ({
+          context,
           source,
           replacement,
           profile_id,
@@ -310,6 +354,7 @@ export function mergePronunciationAliases(
     if (
       merged.some(
         (rule) =>
+          rule.context === item.context &&
           rule.profile_id === item.profile_id &&
           rule.whole_word === item.whole_word &&
           rule.case_sensitive === item.case_sensitive &&

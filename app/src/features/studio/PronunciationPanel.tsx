@@ -144,6 +144,7 @@ export function PronunciationPanel({
     withPersonaWords(rules, target.voice_snapshot?.persona),
     target.profile_id,
     canUseRecordings,
+    target.text === previewText ? target.pronunciation_tags : [],
   );
   const jargonSuggestions = useMemo(
     () => scanScriptJargon(project.document.passages, rules),
@@ -501,6 +502,19 @@ export function PronunciationPanel({
                 />
               </Field>
             </div>
+            <Field
+              label="Context tag (optional)"
+              hint="Only applies where you tag this word in the script. Leave blank for a default."
+            >
+              <Input
+                value={rule.context ?? ''}
+                aria-label={`Rule ${index + 1} context`}
+                placeholder="Guest, town, news agency…"
+                maxLength={80}
+                disabled={disabled || conflict}
+                onChange={(e) => update(rule.id, { context: e.target.value || undefined })}
+              />
+            </Field>
             <PronunciationRecording
               source={rule.source}
               audioUrl={

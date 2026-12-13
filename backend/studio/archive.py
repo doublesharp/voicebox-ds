@@ -121,7 +121,7 @@ def _validate_document(doc, assets, takes):
     clips = _records(doc.get("clips"), "clip")
     from .captions import validate_caption_document
     from .production import validate_production
-    from .pronunciation import validate_rules
+    from .pronunciation import checked_tags, validate_rules
 
     validate_production(doc)
     for rule in validate_rules(doc.get("pronunciation_rules", [])):
@@ -146,6 +146,7 @@ def _validate_document(doc, assets, takes):
     if not isinstance(doc.get("language"), str) or not doc["language"]:
         raise ValueError("invalid project language")
     for passage in passages.values():
+        checked_tags(passage, doc.get("pronunciation_rules", []), passage.get("pronunciation_tags", []))
         _validate_generation(passage, assets)
         if not isinstance(passage.get("text"), str) or not isinstance(passage.get("language"), str):
             raise ValueError("invalid passage text or language")

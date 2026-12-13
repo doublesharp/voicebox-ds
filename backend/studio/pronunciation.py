@@ -123,7 +123,7 @@ def validate_rules(rules):
     if not isinstance(rules, list) or len(rules) > 200:
         raise ValueError("Pronunciation rules must be a list of at most 200 entries")
     result, identifiers = [], set()
-    allowed = {"id", "source", "replacement", "profile_id", "case_sensitive", "whole_word", "recording_asset_id"}
+    allowed = {"id", "source", "replacement", "profile_id", "case_sensitive", "whole_word", "recording_asset_id", "context"}
     for value in rules:
         if not isinstance(value, dict) or set(value) - allowed:
             raise ValueError("Invalid pronunciation rule")
@@ -139,6 +139,7 @@ def validate_rules(rules):
             or len(replacement) > 500
             or (not replacement.strip() and not recording)
             or (recording is not None and (not isinstance(recording, str) or not recording.strip() or len(recording) > 120))
+            or ("context" in rule and (not isinstance(rule["context"], str) or not rule["context"].strip() or len(rule["context"]) > 80 or not rule["context"].isprintable()))
             or rule["id"] in identifiers
             or (
                 rule["profile_id"] is not None
@@ -166,7 +167,7 @@ def supports_pronunciation_recordings(voice):
     return bool(voice and voice.get("engine") == "qwen" and voice.get("voice_type") == "cloned")
 
 
-def pronunciation_input(text, rules, profile_id=None, *, use_recordings=False, persona_words=()):
+def pronunciation_input(text, rules, profile_id=None, *, use_recordings=False, persona_words=(), tags=()):
     """Leftmost-longest matches; equal-length voice rules precede project rules.
 
     Aliases are literal. Inserted replacements are not scanned again, and the
@@ -184,11 +185,18 @@ def pronunciation_input(text, rules, profile_id=None, *, use_recordings=False, p
         for index, word in enumerate(persona_words) if word["replacement"] or (use_recordings and word.get("recording_asset_id"))
     )
     applicable.sort(key=lambda r: (-len(r["source"]), r["profile_id"] is None))
+    chosen = {t["start"]: t["rule_id"] for t in tags}
+    ordinary = [r for r in applicable if not r.get("context")]
+    explicit = {r["id"]: r for r in applicable if r.get("context")}
+    starts = sorted(chosen)
     output, index = [], 0
     recordings = {}
     while index < len(text):
-        for rule in applicable:
+        pinned = explicit.get(chosen.get(index))
+        for rule in ([pinned, *ordinary] if pinned else ordinary):
             end = index + len(rule["source"])
+            if rule is not pinned and any(index < start < end and chosen[start] in explicit for start in starts):
+                continue
             if end > len(text):
                 continue
             actual = text[index:end]
@@ -217,7 +225,7 @@ def passage_pronunciation(passage, rules):
     return pronunciation_input(
         passage["text"], rules, passage.get("profile_id"),
         use_recordings=supports_pronunciation_recordings(voice),
-        persona_words=voice.get("persona", {}).get("words", []),
+        persona_words=voice.get("persona", {}).get("words", []), tags=passage.get("pronunciation_tags", []),
     )
 
 
@@ -225,14 +233,73 @@ def spoken_text(text, rules, profile_id=None):
     return pronunciation_input(text, rules, profile_id)[0]
 
 
+def tag_matches(text, start, rule):
+    source = rule["source"]
+    end = start + len(source)
+    actual = text[start:end]
+    return (actual == source if rule["case_sensitive"] else actual.lower() == source.lower()) and (
+        not rule["whole_word"] or ((not start or not _word(text[start-1])) and (end == len(text) or not _word(text[end])))
+    )
+
+
+def checked_tags(passage, rules, tags, *, prune=False):
+    if not isinstance(tags, list) or len(tags) > 256:
+        raise ValueError("Choose at most 256 pronunciations per passage.")
+    choices = {r["id"]: r for r in rules if r.get("context")}
+    text = passage["text"]
+    kept, end = [], 0
+    for tag in tags:
+        if not isinstance(tag, dict) or set(tag) != {"start", "rule_id"} or type(tag["start"]) is not int or not isinstance(tag["rule_id"], str):
+            raise ValueError("Invalid pronunciation tag")
+        rule = choices.get(tag["rule_id"])
+        start = tag["start"]
+        if (not rule or not end <= start < len(text) or not tag_matches(text, start, rule)
+                or rule.get("profile_id") not in (None, passage.get("profile_id"))):
+            if prune:
+                continue
+            raise ValueError("The tagged word or voice changed. Review the pronunciation.")
+        kept.append(tag)
+        end = start + len(rule["source"])
+    return kept
+
+
+def refresh_tags(passage, rules, previous_text=None):
+    """Preserve only unedited spans across a contiguous edit. Never shift a tag onto another homograph."""
+    if not passage.get("pronunciation_tags"):
+        return
+    tags = passage["pronunciation_tags"]
+    if previous_text is not None and previous_text != passage["text"]:
+        new = passage["text"]
+        left, right = 0, 0
+        limit = min(len(previous_text), len(new))
+        while left < limit and previous_text[left] == new[left]:
+            left += 1
+        while right < limit - left and previous_text[-right-1] == new[-right-1]:
+            right += 1
+        sizes = {r["id"]: len(r["source"]) for r in rules}
+        tags = [dict(t, start=t["start"] + (0 if t["start"] < left else len(new)-len(previous_text)))
+                for t in tags if t["start"] + sizes[t["rule_id"]] <= left or t["start"] >= len(previous_text)-right]
+    passage["pronunciation_tags"] = checked_tags(passage, rules, tags, prune=True)
+
+
 def apply_pronunciation_command(doc, payload):
-    if not isinstance(payload, dict) or set(payload) != {"rules"}:
+    if not isinstance(payload, dict) or "rules" not in payload or set(payload) - {"rules", "assignments"}:
         raise ValueError("Expected pronunciation rules")
     rules = validate_rules(payload["rules"])
     prior = doc.get("pronunciation_rules", [])
+    assignments = payload.get("assignments", {})
+    if not isinstance(assignments, dict) or not assignments.keys() <= {p["id"] for p in doc["passages"]}:
+        raise ValueError("Unknown passage in pronunciation changes.")
     affected = []
     for passage in doc["passages"]:
         before = passage_pronunciation(passage, prior)
+        old_tags = passage.get("pronunciation_tags", [])
+        if passage["id"] in assignments:
+            passage["pronunciation_tags"] = checked_tags(passage, rules, assignments[passage["id"]])
+        else:
+            refresh_tags(passage, rules)
+        if passage["locked"] and old_tags != passage.get("pronunciation_tags", []):
+            raise ValueError("A tagged passage is locked.")
         after = passage_pronunciation(passage, rules)
         if before != after:
             affected.append(passage)

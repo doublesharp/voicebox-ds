@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { ContextWord } from './ContextWord';
 import { useStudio } from './context';
 import { isJobActive, splitScriptWithChapters, takeChange } from './domain';
 import { PersonaLibrary } from './PersonaLibrary';
@@ -32,7 +33,7 @@ export function ScriptEditor({
   const studio = useStudio();
   const { project, session, save, canMutate } = studio;
   const passageControlId = useId();
-  const [word, setWord] = useState<{ passage: string; text: string }>();
+  const [word, setWord] = useState<{ passage: string; text: string; start: number }>();
   const [pasteOpen, setPasteOpen] = useState(false);
   const [text, setText] = useState('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -257,14 +258,22 @@ export function ScriptEditor({
                   rows={1}
                   value={currentText}
                   onSelect={(event) => {
-                    if (!passage.voice_snapshot?.persona) return;
                     const node = event.currentTarget;
                     const selected = node.value
                       .slice(node.selectionStart, node.selectionEnd)
                       .trim();
                     setWord(
                       selected && selected.length <= 200 && !/[\r\n]/.test(selected)
-                        ? { passage: passage.id, text: selected }
+                        ? {
+                            passage: passage.id,
+                            text: selected,
+                            start: [
+                              ...node.value.slice(
+                                0,
+                                node.value.indexOf(selected, node.selectionStart),
+                              ),
+                            ].length,
+                          }
                         : undefined,
                     );
                   }}
@@ -275,23 +284,44 @@ export function ScriptEditor({
                   }
                 />
               </div>
-              {passage.voice_snapshot?.persona &&
-                word?.passage === passage.id &&
+              {word?.passage === passage.id &&
                 studio.selectedPassageId === passage.id &&
                 currentText.includes(word.text) && (
                   <div className="studio-action-row">
-                    <PersonaLibrary
-                      key={studio.client.baseUrl + word.text}
-                      client={studio.client}
-                      profiles={studio.profiles}
-                      initialWord={word.text}
-                      currentId={passage.profile_id}
+                    <ContextWord
+                      key={word.start + word.text}
+                      passage={passage}
+                      source={word.text}
+                      start={word.start}
                     />
+                    {passage.voice_snapshot?.persona && (
+                      <PersonaLibrary
+                        key={studio.client.baseUrl + word.text}
+                        client={studio.client}
+                        profiles={studio.profiles}
+                        initialWord={word.text}
+                        currentId={passage.profile_id}
+                      />
+                    )}
                     <small>
-                      “{word.text}” · {String(passage.voice_snapshot.name)}
+                      “{word.text}” · {String(passage.voice_snapshot?.name ?? '')}
                     </small>
                   </div>
                 )}
+              {!!passage.pronunciation_tags?.length && (
+                <div className="production-bar">
+                  {passage.pronunciation_tags.map((t) => {
+                    const r = project.document.pronunciation_rules?.find((a) => a.id === t.rule_id);
+                    return (
+                      r && (
+                        <small key={t.start}>
+                          {r.source} · {r.context} → {r.replacement || 'Recording'}
+                        </small>
+                      )
+                    );
+                  })}
+                </div>
+              )}
               {(studio.selectedPassageId === passage.id || chapterTitle) && (
                 <details className="studio-passage-chapter">
                   <summary>{chapterTitle || 'Add chapter title'}</summary>

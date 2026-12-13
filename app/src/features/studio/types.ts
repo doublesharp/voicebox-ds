@@ -11,6 +11,8 @@ export interface StudioPassage {
   text: string;
   language: string;
   chapter?: string | null;
+  pronunciation_tags?: import('./pronunciation').PronunciationTag[];
+  role?: string;
   profile_id: string | null;
   voice_snapshot: (Record<string, unknown> & { persona?: PersonaSnapshot }) | null;
   direction: StudioDirection;

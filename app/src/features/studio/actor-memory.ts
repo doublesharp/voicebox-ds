@@ -204,6 +204,7 @@ export function recurringCorrections(project: StudioProject, actor: Persona) {
       !word ||
       known.has(word) ||
       rule.profile_id !== actor.id ||
+      rule.context ||
       rule.case_sensitive ||
       !rule.whole_word
     )

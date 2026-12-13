@@ -490,6 +490,10 @@ class StudioStore:
                     if not isinstance(payload[key], str) or not payload[key].strip():
                         raise ValueError(f"{key} is required")
                     p[key] = payload[key]
+            if previous_input[0] != p["text"]:
+                from .pronunciation import refresh_tags
+
+                refresh_tags(p, doc.get("pronunciation_rules", []), previous_input[0])
             if "chapter" in payload:
                 ch = payload["chapter"]
                 if ch is None or (isinstance(ch, str) and not ch.strip()):
@@ -539,6 +543,9 @@ class StudioStore:
                     p["direction"].pop("speed", None)
                 p["profile_id"] = payload["profile_id"]
                 p["voice_snapshot"] = copy.deepcopy(voice_snapshot)
+                from .pronunciation import refresh_tags
+
+                refresh_tags(p, doc.get("pronunciation_rules", []))
                 p["input_revision"] += 1
                 p["selection_token"] += 1
         elif kind == "delete_passage":
