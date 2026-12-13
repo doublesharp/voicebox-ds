@@ -13,6 +13,7 @@ import { hasMissingRegenerationReferences } from './ArchiveScopeControls';
 import { useStudio } from './context';
 import { engineForPassage } from './domain';
 import { PronunciationRecording } from './PronunciationRecording';
+import { withPersonaWords } from './personas';
 import {
   coveredTerms,
   EMBEDDED_FIRMWARE_PACK,
@@ -121,6 +122,15 @@ export function PronunciationPanel({
     'generation',
   );
   const passages = project.document.passages;
+  const scopes = useMemo(() => {
+    const names = new Map(profiles.map((profile) => [profile.id, profile.name]));
+    for (const item of passages) {
+      if (item.profile_id && item.voice_snapshot?.persona && !names.has(item.profile_id)) {
+        names.set(item.profile_id, `${item.voice_snapshot.name} (persona)`);
+      }
+    }
+    return names;
+  }, [passages, profiles]);
   const target =
     passages.find((item) => item.id === (request?.passage_ids[0] ?? previewPassageId)) ?? passage;
   const previewText =
@@ -129,7 +139,12 @@ export function PronunciationPanel({
     target.voice_snapshot?.engine === 'qwen' && target.voice_snapshot?.voice_type === 'cloned';
   const samples = guideSamples(target);
   const guideOpen = learning && samples.length > 0 && !!target.profile_id;
-  const preview = previewPronunciation(previewText, rules, target.profile_id, canUseRecordings);
+  const preview = previewPronunciation(
+    previewText,
+    withPersonaWords(rules, target.voice_snapshot?.persona),
+    target.profile_id,
+    canUseRecordings,
+  );
   const jargonSuggestions = useMemo(
     () => scanScriptJargon(project.document.passages, rules),
     [project.document.passages, rules],
@@ -514,12 +529,17 @@ export function PronunciationPanel({
                 onChange={(event) => update(rule.id, { profile_id: event.target.value || null })}
               >
                 <option value="">Whole project</option>
-                {rule.profile_id && !profiles.some((profile) => profile.id === rule.profile_id) && (
-                  <option value={rule.profile_id}>Saved voice</option>
+                {rule.profile_id && !scopes.has(rule.profile_id) && (
+                  <option value={rule.profile_id}>
+                    {String(
+                      passages.find((item) => item.profile_id === rule.profile_id)?.voice_snapshot
+                        ?.name || 'Saved voice',
+                    )}
+                  </option>
                 )}
-                {profiles.map((profile) => (
-                  <option key={profile.id} value={profile.id}>
-                    {profile.name}
+                {Array.from(scopes, ([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
                   </option>
                 ))}
               </select>
@@ -594,6 +614,12 @@ export function PronunciationPanel({
     <div className="studio-pronunciation">
       <section className="studio-pronunciation-preview" aria-label="Pronunciation preview">
         <h3>Spoken text preview</h3>
+        {!!target.voice_snapshot?.persona?.words.length && (
+          <p className="studio-note">
+            Includes {String(target.voice_snapshot.name)}’s pronunciations. Project rules take
+            priority for the same word.
+          </p>
+        )}
         {passages.length > 1 && (
           <Field label="Preview passage">
             <select

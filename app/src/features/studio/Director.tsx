@@ -9,6 +9,7 @@ import {
 } from './ArchiveScopeControls';
 import { useStudio } from './context';
 import { engineForPassage } from './domain';
+import { PersonaLibrary } from './PersonaLibrary';
 import { operationId } from './session';
 import type { useDurableSubmission } from './submissions';
 import { TakeWorkflow } from './TakeWorkflow';
@@ -118,19 +119,71 @@ export function Director({
         )}
       </div>
     );
-  const selectedIds = studio.checkedPassages.length
-    ? studio.checkedPassages.filter((id) => project.document.passages.some((p) => p.id === id))
-    : [passage.id];
+  const checked = new Set(studio.checkedPassages);
+  const selectedPassages = checked.size
+    ? project.document.passages.filter((item) => checked.has(item.id))
+    : [passage];
+  const selectedIds = selectedPassages.map((item) => item.id);
   const firstTake =
     count === 1 && !project.takes.some((take) => selectedIds.includes(take.passage_id));
   // A first narration pass can fill empty passages. Later alternatives stay unselected.
   const adopt = adoptPreference ?? (!!project.document.production && firstTake);
-  const missingReferences = project.document.passages.some(
-    (item) =>
-      selectedIds.includes(item.id) && hasMissingRegenerationReferences(item.voice_snapshot),
+  const missingReferences = selectedPassages.some((item) =>
+    hasMissingRegenerationReferences(item.voice_snapshot),
   );
   const direction = save.drafts[passage.id]?.direction ?? passage.direction;
   const currentText = save.drafts[passage.id]?.text ?? passage.text;
+  const pinned = passage.voice_snapshot?.persona;
+  const qwenVariants = eligibleEngines.filter((item) => item.id === 'qwen');
+  const personaPicker = (
+    <PersonaLibrary
+      key={client.baseUrl}
+      client={client}
+      profiles={profiles}
+      currentId={pinned ? passage.profile_id : null}
+      currentRevision={pinned?.revision}
+      currentReading={pinned?.reading_id}
+      disabled={!studio.canMutate || selectedPassages.some((p) => p.locked) || studio.actionBusy}
+      count={selectedIds.length}
+      matchesSelection={(persona, reading) =>
+        !missingReferences &&
+        selectedPassages.every((p) => {
+          const saved = p.voice_snapshot?.persona;
+          const pace = (save.drafts[p.id]?.direction ?? p.direction).speed;
+          return (
+            p.profile_id === persona.id &&
+            saved?.revision === persona.revision &&
+            saved.reading_id === reading.id &&
+            pace === reading.speed
+          );
+        })
+      }
+      onCast={async (persona, reading) => {
+        const variant =
+          qwenVariants.find(
+            (item) => item.ready && item.model_size === passage.voice_snapshot?.model_size,
+          ) ??
+          qwenVariants.find((item) => item.ready) ??
+          qwenVariants[0];
+        if (!variant)
+          throw new Error(
+            commercialFilter
+              ? 'Qwen Base is unavailable under the commercial filter.'
+              : 'Qwen Base is unavailable on this server.',
+          );
+        if (
+          !(await session.command('assign_persona', {
+            passage_ids: selectedIds,
+            profile_id: persona.id,
+            revision: persona.revision,
+            reading_id: reading.id,
+            model_size: variant.model_size,
+          }))
+        )
+          throw new Error(session.getSnapshot().error || 'Could not apply the persona.');
+      }}
+    />
+  );
   if (!passage.profile_id && !profiles.length && !request && !rejected) {
     return (
       <div className="studio-inspector-content">
@@ -146,7 +199,8 @@ export function Director({
             </p>
           ) : (
             <>
-              <p className="studio-note">Create a voice to generate your first take.</p>
+              <p className="studio-note">Create a voice or record a persona for your first take.</p>
+              {personaPicker}
               {onCreateVoice && (
                 <StudioButton primary onClick={onCreateVoice}>
                   Create voice
@@ -247,7 +301,11 @@ export function Director({
         >
           <option value="">Choose a voice</option>
           {passage.profile_id && !eligibleProfiles.some((p) => p.id === passage.profile_id) && (
-            <option value={passage.profile_id}>Saved voice (unavailable in this filter)</option>
+            <option value={passage.profile_id}>
+              {pinned
+                ? `${passage.voice_snapshot?.name} · Persona`
+                : 'Saved voice (unavailable in this filter)'}
+            </option>
           )}
           {eligibleProfiles.map((profile) => (
             <option key={profile.id} value={profile.id}>
@@ -256,6 +314,14 @@ export function Director({
           ))}
         </select>
       </Field>
+      <div className="studio-action-row">
+        {personaPicker}
+        {pinned && (
+          <span className="studio-note">
+            Version {pinned.revision} · {pinned.label}
+          </span>
+        )}
+      </div>
       {studio.capabilitiesError && (
         <p aria-live="polite" className="studio-error">
           {studio.capabilitiesError}
@@ -359,7 +425,7 @@ export function Director({
           Generation settings{commercialFilter && ' · Commercial use'}
           {count > 1 && ` · ${count} takes`}
         </summary>
-        {!!variants.length && (
+        {!!variants.length && !pinned && (
           <Field label="Voice model size">
             <select
               aria-label="Voice model size"

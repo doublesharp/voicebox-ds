@@ -1,3 +1,4 @@
+import { type Persona, type PersonaDraft, personaForm } from './personas';
 import type {
   AuditionLevel,
   StudioAsset,
@@ -135,6 +136,31 @@ export class StudioClient implements StudioTransport {
   }
   profiles(signal?: AbortSignal) {
     return this.request<StudioProfile[]>('/profiles', { signal }, true);
+  }
+  personas(signal?: AbortSignal) {
+    return this.request<{ items: Persona[] }>('/personas', { signal });
+  }
+  savePersona(draft: PersonaDraft) {
+    return this.request<Persona>('/personas', { method: 'POST', body: personaForm(draft) });
+  }
+  deletePersona(persona: Persona) {
+    return this.request<{ id: string }>(
+      `/personas/${encodeURIComponent(persona.id)}?revision=${persona.revision}`,
+      { method: 'DELETE' },
+    );
+  }
+  readingUrl(id: string, reading: string) {
+    return this.url(`/personas/${encodeURIComponent(id)}/readings/${encodeURIComponent(reading)}`);
+  }
+  profileSamples(id: string, signal?: AbortSignal) {
+    return this.request<Array<{ id: string; reference_text: string }>>(
+      `/profiles/${encodeURIComponent(id)}/samples`,
+      { signal },
+      true,
+    );
+  }
+  sampleUrl(id: string) {
+    return `${this.baseUrl}/samples/${encodeURIComponent(id)}`;
   }
   stories(signal?: AbortSignal) {
     return this.request<LegacyStory[]>('/stories', { signal }, true);

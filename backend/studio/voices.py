@@ -27,6 +27,21 @@ def _ready(cfg):
         return False
 
 
+def voice_variant(engine, model_size=None):
+    from ..backends import get_tts_model_configs
+
+    variants = [cfg for cfg in get_tts_model_configs() if cfg.engine == engine]
+    if not variants:
+        raise ValueError("No compatible engine variant is registered")
+    if model_size is not None:
+        selected = next((cfg for cfg in variants if cfg.model_size == model_size), None)
+        if selected is None:
+            raise ValueError("Unknown compatible model variant")
+    else:
+        selected = next((cfg for cfg in variants if _ready(cfg)), variants[0])
+    return {"engine": engine, "model_size": selected.model_size, "capabilities": capability_for_config(selected)}
+
+
 def snapshot_voice(store, project_id, profile_id, model_size=None):
     db = next(get_db())
     try:
@@ -40,20 +55,7 @@ def snapshot_voice(store, project_id, profile_id, model_size=None):
             for key in ("id", "name", "voice_type", "preset_engine", "preset_voice_id", "design_prompt")
         }
         snapshot["voice_type"] = snapshot["voice_type"] or "cloned"
-        snapshot["engine"] = engine
-        from ..backends import get_tts_model_configs
-
-        variants = [cfg for cfg in get_tts_model_configs() if cfg.engine == engine]
-        if not variants:
-            raise ValueError("No compatible engine variant is registered")
-        if model_size is not None:
-            selected = next((cfg for cfg in variants if cfg.model_size == model_size), None)
-            if selected is None:
-                raise ValueError("Unknown compatible model variant")
-        else:
-            selected = next((cfg for cfg in variants if _ready(cfg)), variants[0])
-        snapshot["model_size"] = selected.model_size
-        snapshot["capabilities"] = capability_for_config(selected)
+        snapshot.update(voice_variant(engine, model_size))
         snapshot["samples"] = []
         if snapshot["voice_type"] == "cloned":
             samples = db.query(ProfileSample).filter_by(profile_id=profile_id).all()

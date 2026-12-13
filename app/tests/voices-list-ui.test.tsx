@@ -16,10 +16,9 @@ mock.module('../src/components/ui/dialog', () => ({
   Dialog: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
     open ? <div>{children}</div> : null,
   ...Object.fromEntries(
-    ['DialogContent', 'DialogTitle', 'DialogDescription'].map((key) => [
-      key,
-      ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-    ]),
+    ['DialogContent', 'DialogTitle', 'DialogDescription', 'DialogHeader', 'DialogTrigger'].map(
+      (key) => [key, ({ children }: { children: React.ReactNode }) => <div>{children}</div>],
+    ),
   ),
 }));
 let blocker!: { shouldBlockFn: () => boolean | Promise<boolean> };
@@ -96,6 +95,7 @@ mock.module('react-i18next', () => ({
   }),
 }));
 const { VoicesTab } = await import('../src/components/VoicesTab/VoicesTab');
+const { PersonaLibrary } = await import('../src/features/studio/PersonaLibrary');
 let renderer: ReactTestRenderer;
 let client: QueryClient;
 async function mount() {
@@ -187,6 +187,23 @@ test('dirty navigation blocks until the user decides and a clean navigation stay
   });
   clickLabel('Discard');
   expect(await decision).toBe(false);
+});
+
+test('narrowing the window keeps the voice inspector from covering an open persona', async () => {
+  await mount();
+  const library = renderer.root.findByType(PersonaLibrary);
+  expect(library.props.profiles).toBe(profiles);
+  act(() => library.props.onOpenChange(true));
+  compactViewport = true;
+  act(() =>
+    renderer.update(
+      <QueryClientProvider client={client}>
+        <VoicesTab />
+      </QueryClientProvider>,
+    ),
+  );
+  expect(renderer.root.findAllByType('aside')).toHaveLength(0);
+  expect(renderer.root.findByType(PersonaLibrary)).toBe(library);
 });
 
 test('crossing the compact breakpoint preserves a mounted dirty inspector', async () => {

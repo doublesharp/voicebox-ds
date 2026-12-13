@@ -1,3 +1,4 @@
+import type { PersonaSnapshot } from './personas';
 export interface StudioDirection {
   instruct: string;
   seed: number | null;
@@ -11,7 +12,7 @@ export interface StudioPassage {
   language: string;
   chapter?: string | null;
   profile_id: string | null;
-  voice_snapshot: Record<string, unknown> | null;
+  voice_snapshot: (Record<string, unknown> & { persona?: PersonaSnapshot }) | null;
   direction: StudioDirection;
   input_revision: number;
   selection_token: number;
@@ -205,6 +206,7 @@ export type StudioCommandType =
   | 'update_project'
   | 'add_passages'
   | 'update_passage'
+  | 'assign_persona'
   | 'assign_voice'
   | 'delete_passage'
   | 'reorder_passages'

@@ -26,6 +26,8 @@ import {
 } from '@/components/ui/table';
 import { useToast } from '@/components/ui/use-toast';
 import { ProfileForm } from '@/components/VoiceProfiles/ProfileForm';
+import { StudioClient } from '@/features/studio/client';
+import { PersonaLibrary } from '@/features/studio/PersonaLibrary';
 import { apiClient } from '@/lib/api/client';
 import type { VoiceProfileResponse } from '@/lib/api/types';
 import { BOTTOM_SAFE_AREA_PADDING } from '@/lib/constants/ui';
@@ -40,6 +42,8 @@ import { VoiceInspector, type VoiceInspectorActions } from './VoiceInspector';
 export function VoicesTab() {
   const { t } = useTranslation();
   const { data: profiles, isLoading } = useProfiles();
+  const serverUrl = useServerStore((state) => state.serverUrl);
+  const studioClient = useMemo(() => new StudioClient(serverUrl), [serverUrl]);
   const deleteProfile = useDeleteProfile();
   const exportProfile = useExportProfile();
   const { toast } = useToast();
@@ -54,6 +58,7 @@ export function VoicesTab() {
   const [search, setSearch] = useState('');
   const compact = useMediaQuery('(max-width: 1099px)');
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [personasOpen, setPersonasOpen] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [inspectorCompact, setInspectorCompact] = useState(compact);
   useEffect(() => {
@@ -61,9 +66,10 @@ export function VoicesTab() {
     // while dirty, then adapt once the user saves or discards the draft.
     if (!dirty && compact !== inspectorCompact) {
       setInspectorCompact(compact);
-      if (selectedVoiceId) setSheetOpen(true);
+      // Don't cover an open persona editor with the auto-selected voice.
+      setSheetOpen(!!selectedVoiceId && !personasOpen);
     }
-  }, [compact, dirty, inspectorCompact, selectedVoiceId]);
+  }, [compact, dirty, inspectorCompact, selectedVoiceId, personasOpen]);
   const [guard, setGuard] = useState<{ proceed: () => void; cancel?: () => void } | null>(null);
   const [guardSaving, setGuardSaving] = useState(false);
   const [inspectorSaving, setInspectorSaving] = useState(false);
@@ -208,7 +214,10 @@ export function VoicesTab() {
               <h1 className="text-xl font-semibold tracking-tight">{t('voicesTab.title')}</h1>
             </div>
             <div className="relative max-sm:order-last max-sm:w-full sm:w-[220px]">
-              <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+              />
               <Input
                 placeholder={t('voicesTab.searchPlaceholder')}
                 aria-label={t('voicesTab.searchPlaceholder')}
@@ -217,6 +226,13 @@ export function VoicesTab() {
                 className="h-9 pl-8 text-sm"
               />
             </div>
+            <PersonaLibrary
+              key={serverUrl}
+              client={studioClient}
+              profiles={profiles ?? []}
+              onOpenChange={setPersonasOpen}
+              disabled={dirty || inspectorSaving}
+            />
             <Button className="h-9" onClick={() => setDialogOpen(true)}>
               <Plus className="h-4 w-4" />
               {t('voicesTab.newVoice')}

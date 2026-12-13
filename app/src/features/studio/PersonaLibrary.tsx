@@ -1,0 +1,436 @@
+import { AudioLines, Check, Drama, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+import type { StudioClient, StudioProfile } from './client';
+import { PersonaEditor } from './PersonaEditor';
+import { GuidePlayback } from './PronunciationRecording';
+import { newReading, type Persona, type PersonaDraft, type Reading } from './personas';
+import { errorMessage } from './session';
+import './studio.css';
+import './personas.css';
+
+interface Props {
+  client: StudioClient;
+  profiles: Pick<StudioProfile, 'id' | 'name' | 'voice_type'>[];
+  currentId?: string | null;
+  currentRevision?: number;
+  currentReading?: string;
+  count?: number;
+  disabled?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  matchesSelection?: (persona: Persona, reading: Reading) => boolean;
+  onCast?: (persona: Persona, reading: Reading) => Promise<void>;
+}
+
+export function PersonaLibrary(props: Props) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [capturing, setCapturing] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [discard, setDiscard] = useState(false);
+  const keepEditing = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (discard) keepEditing.current?.focus();
+  }, [discard]);
+  useEffect(() => {
+    if (!dirty && !capturing) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty, capturing]);
+  const close = () => {
+    setDirty(false);
+    setDiscard(false);
+    setOpen(false);
+    props.onOpenChange?.(false);
+  };
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) {
+          setOpen(true);
+          props.onOpenChange?.(true);
+        } else if (!busy && !capturing) {
+          if (discard) setDiscard(false);
+          else if (dirty) setDiscard(true);
+          else close();
+        }
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button variant="outline" disabled={props.disabled} size={props.onCast ? 'sm' : 'default'}>
+          <Drama />
+          {props.onCast ? (props.currentId ? 'Change persona' : 'Choose persona') : 'Personas'}
+        </Button>
+      </DialogTrigger>
+      {open && (
+        <DialogContent className="studio studio-modal persona-library">
+          {discard ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>Discard persona edits?</DialogTitle>
+                <DialogDescription>Unsaved recordings and changes will be lost.</DialogDescription>
+              </DialogHeader>
+              <div className="persona-actions">
+                <Button ref={keepEditing} onClick={() => setDiscard(false)}>
+                  Keep editing
+                </Button>
+                <Button variant="destructive" onClick={close}>
+                  Discard changes
+                </Button>
+              </div>
+            </>
+          ) : null}
+          <div hidden={discard}>
+            <Library
+              hidden={discard}
+              capturing={capturing}
+              setCapturing={setCapturing}
+              confirmDiscard={dirty ? () => setDiscard(true) : undefined}
+              {...props}
+              busy={busy}
+              setBusy={setBusy}
+              setDirty={setDirty}
+              close={close}
+            />
+          </div>
+        </DialogContent>
+      )}
+    </Dialog>
+  );
+}
+
+function Library({
+  hidden,
+  client,
+  profiles,
+  onCast,
+  matchesSelection,
+  capturing,
+  setCapturing,
+  confirmDiscard,
+  currentId,
+  currentRevision,
+  currentReading,
+  count,
+  close,
+  busy,
+  setBusy,
+  setDirty,
+}: Props & {
+  hidden: boolean;
+  capturing: boolean;
+  setCapturing: (v: boolean) => void;
+  confirmDiscard?: () => void;
+  close: () => void;
+  busy: boolean;
+  setBusy: (value: boolean) => void;
+  setDirty: (value: boolean) => void;
+}) {
+  const [items, setItems] = useState<Persona[]>();
+  const [selected, setSelected] = useState(currentId);
+  const [readingId, setReadingId] = useState(currentReading);
+  const [draft, setDraft] = useState<PersonaDraft>();
+  const [error, setError] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [reload, setReload] = useState(0);
+  const active = useRef(false);
+  const panel = useRef<HTMLDivElement>(null);
+  const persona = items?.find((item) => item.id === selected) ?? items?.[0];
+  const reading = persona?.readings.find((r) => r.id === readingId) ?? persona?.readings[0];
+  const applied = persona && reading && matchesSelection?.(persona, reading);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Retry starts a fresh request even on the same server.
+  useEffect(() => {
+    const controller = new AbortController();
+    client
+      .personas(controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setItems(result.items);
+      })
+      .catch((reason) => {
+        if (!controller.signal.aborted) setError(errorMessage(reason));
+      });
+    return () => controller.abort();
+  }, [client, reload]);
+  const run = async (action: () => Promise<void>) => {
+    if (active.current) return;
+    setBusy(true);
+    active.current = true;
+    setError('');
+    try {
+      await action();
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setBusy(false);
+      active.current = false;
+    }
+  };
+  const edit = (value?: PersonaDraft) => {
+    setDirty(false);
+    setError('');
+    setDraft(value);
+    setDeleting(false);
+    panel.current?.closest('.persona-library')?.scrollTo?.(0, 0);
+  };
+  const fresh = () =>
+    edit({ name: '', description: '', revision: 0, words: [], readings: [newReading(0)] });
+  const errorNotice = error && (
+    <p role="alert" className="studio-error">
+      {error}
+    </p>
+  );
+  return (
+    <div ref={panel} className="persona-flow">
+      {!hidden && (
+        <DialogHeader>
+          <DialogTitle>
+            {draft
+              ? draft.id
+                ? 'Edit persona'
+                : 'Create persona'
+              : onCast
+                ? 'Choose a persona'
+                : 'Personas'}
+          </DialogTitle>
+          <DialogDescription>
+            {draft
+              ? 'Give the character a name, then perform the line in their voice.'
+              : onCast
+                ? 'Choose a performance to guide the voice and pace of your narration.'
+                : 'Build a cast for Studio with your own recordings. Each character can have several performances.'}
+          </DialogDescription>
+        </DialogHeader>
+      )}
+      {!draft && currentId && items && !items.some((item) => item.id === currentId) && (
+        <p className="persona-notice">
+          This persona is no longer in the library. Your project keeps its own copy of the
+          performance.
+        </p>
+      )}
+      {draft ? (
+        <PersonaEditor
+          client={client}
+          profiles={profiles}
+          draft={draft}
+          dirty={!!confirmDiscard}
+          busy={busy}
+          error={errorNotice}
+          change={(next) => {
+            setDraft(next);
+            setDirty(!next.id || JSON.stringify(next) !== JSON.stringify(persona));
+            setError('');
+          }}
+          capturing={capturing}
+          setCapturing={setCapturing}
+          cancel={confirmDiscard ?? (() => edit())}
+          save={() =>
+            void run(async () => {
+              const saved = await client.savePersona(draft);
+              setItems((old) => [saved, ...(old ?? []).filter((item) => item.id !== saved.id)]);
+              setSelected(saved.id);
+              setReadingId(undefined);
+              edit();
+            })
+          }
+        />
+      ) : !items ? (
+        error ? (
+          <>
+            {errorNotice}
+            <Button
+              variant="outline"
+              onClick={() => {
+                setError('');
+                setReload((n) => n + 1);
+              }}
+            >
+              Try again
+            </Button>
+          </>
+        ) : (
+          <output>Loading personas…</output>
+        )
+      ) : !persona || !reading ? (
+        <div className="persona-empty">
+          <Drama size={36} />
+          <h3>Who’s telling the story?</h3>
+          <p>
+            Start with a few seconds of speech. Record a calm narrator, an excited host or a
+            character of your own.
+          </p>
+          <Button onClick={fresh}>
+            <Plus />
+            Create persona
+          </Button>
+        </div>
+      ) : (
+        <>
+          <div className="persona-actions">
+            <label className="persona-select">
+              Character
+              <select
+                aria-label="Character"
+                disabled={busy}
+                value={persona.id}
+                onChange={(e) => {
+                  setSelected(e.target.value);
+                  setReadingId(undefined);
+                  setDeleting(false);
+                  setError('');
+                }}
+              >
+                {items.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Button variant="outline" disabled={busy} onClick={fresh}>
+              <Plus />
+              New persona
+            </Button>
+          </div>
+          <div className="persona-sheet">
+            <div className="persona-actions">
+              <div className="persona-stamp">
+                <Drama size={24} />
+              </div>
+              <div className="persona-name">
+                <h3>{persona.name}</h3>
+                <small>
+                  Version {persona.revision} · {persona.readings.length}{' '}
+                  {persona.readings.length === 1 ? 'performance' : 'performances'}
+                </small>
+              </div>
+              <Button disabled={busy} variant="outline" size="sm" onClick={() => edit(persona)}>
+                <Pencil />
+                Edit persona
+              </Button>
+            </div>
+            {persona.description && <p>{persona.description}</p>}
+            {persona.words.length > 0 && (
+              <details>
+                <summary>Pronunciations ({persona.words.length})</summary>
+                {persona.words.map((word) => (
+                  <p key={word.source}>
+                    {word.source} → {word.replacement}
+                  </p>
+                ))}
+              </details>
+            )}
+            <fieldset className="persona-choices" aria-label="Performances">
+              {persona.readings.map((item, i) => (
+                <button
+                  key={item.id}
+                  disabled={busy}
+                  type="button"
+                  aria-pressed={item === reading}
+                  onClick={() => setReadingId(item.id)}
+                >
+                  {item === reading ? <Check size={16} /> : <AudioLines size={16} />}
+                  <span>{item.label}</span>
+                  {i === 0 && <small>Default</small>}
+                </button>
+              ))}
+            </fieldset>
+            <p className="persona-quote">“{reading.transcript}”</p>
+            <div className="persona-actions">
+              <GuidePlayback
+                key={reading.id}
+                label={`${reading.label} reference`}
+                url={client.readingUrl(persona.id, reading.id)}
+              />
+              <span className="studio-note">Generation speed {reading.speed.toFixed(2)}×</span>
+            </div>
+          </div>
+          {currentId === persona.id && currentRevision !== persona.revision && (
+            <p className="persona-notice">
+              Your passage uses version {currentRevision}. Choosing a performance applies version{' '}
+              {persona.revision} to the selection.
+            </p>
+          )}
+          <p className="studio-note">
+            {onCast
+              ? 'Studio copies this recording and its pronunciations into the project. Existing takes stay available.'
+              : 'In Projects, select a passage and open Choose persona under Voice & takes. Saving changes here leaves existing projects unchanged.'}{' '}
+            Speech uses Qwen Base.
+          </p>
+          {errorNotice}
+          {deleting ? (
+            <div className="persona-notice">
+              <p>
+                Remove {persona.name} and all its readings from the library? Copies in projects will
+                remain.
+              </p>
+              <div className="persona-actions">
+                <Button variant="outline" disabled={busy} onClick={() => setDeleting(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="destructive"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      await client.deletePersona(persona);
+                      setItems(items.filter((item) => item.id !== persona.id));
+                      setSelected(null);
+                      setReadingId(undefined);
+                      setDeleting(false);
+                    })
+                  }
+                >
+                  Delete persona
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="persona-actions persona-end">
+              {!onCast && (
+                <Button variant="ghost" disabled={busy} onClick={() => setDeleting(true)}>
+                  <Trash2 />
+                  Delete
+                </Button>
+              )}
+              <Button variant="outline" disabled={busy} onClick={close}>
+                {onCast ? 'Cancel' : 'Done'}
+              </Button>
+              {onCast && (
+                <Button
+                  disabled={busy || applied}
+                  onClick={() =>
+                    void run(async () => {
+                      await onCast(persona, reading);
+                      close();
+                    })
+                  }
+                >
+                  {busy
+                    ? 'Applying…'
+                    : applied
+                      ? 'Already applied'
+                      : count === 1
+                        ? 'Use for passage'
+                        : `Use for ${count} passages`}
+                </Button>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

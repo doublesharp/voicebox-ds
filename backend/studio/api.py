@@ -103,6 +103,10 @@ def make_router(store, jobs=None):
         except (ValueError, TypeError, zipfile.BadZipFile) as exc:
             raise HTTPException(422, detail=str(exc)) from exc
 
+    from .personas import make_persona_router
+
+    router.include_router(make_persona_router(store, call))
+
     def on_loop(loop, callback):
         # Admission owns its worker until enqueue/schedule has completed on-loop.
         def forwarded(*args):

@@ -82,6 +82,12 @@ def _validate_generation(passage, assets):
     if voice.get("model_size") is not None:
         _string(voice["model_size"], "voice model size")
     kind = voice.get("voice_type")
+    if "persona" in voice:
+        from .personas import FrozenPersona
+
+        if kind != "cloned" or voice["engine"] != "qwen":
+            raise ValueError("invalid persona voice")
+        FrozenPersona.model_validate(voice["persona"])
     if kind == "preset":
         _string(voice.get("preset_engine"), "preset engine")
         _string(voice.get("preset_voice_id"), "preset voice")

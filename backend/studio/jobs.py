@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from ..utils.inference import serialized_inference
 from .capabilities import freeze_passage, resolve_voice
 from .job_state import enrich_job, phase, start_attempt
-from .pronunciation import pronunciation_input, supports_pronunciation_recordings, validate_rules
+from .pronunciation import passage_pronunciation, validate_rules
 from .storage import Conflict, NotFound, encode, now, uid
 
 
@@ -74,10 +74,7 @@ class StudioJobs:
                 p = copy.deepcopy(p)
                 if phrase_text is not None:
                     p["text"] = phrase_text
-                spoken, pronunciation_recordings = pronunciation_input(
-                    p["text"], rules, p.get("profile_id"),
-                    use_recordings=supports_pronunciation_recordings(p.get("voice_snapshot")),
-                )
+                spoken, pronunciation_recordings = passage_pronunciation(p, rules)
                 caps, effective = freeze_passage({**p, "text": spoken}, self.capability_resolver)
                 if commercial_only and caps.get("commercial_use") != "allowed":
                     raise ValueError(f"Passage {ident}: model is not eligible for commercial-only generation")

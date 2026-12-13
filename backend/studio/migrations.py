@@ -5,7 +5,7 @@ import uuid
 from contextlib import closing
 from pathlib import Path
 
-CURRENT_VERSION = 6
+CURRENT_VERSION = 7
 
 
 def _project_change_triggers():
@@ -82,6 +82,10 @@ MIGRATIONS = {
         "CREATE TABLE IF NOT EXISTS cleanup_trash (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, asset_id TEXT NOT NULL, metadata TEXT NOT NULL, path TEXT NOT NULL, created_at TEXT NOT NULL, restored_at TEXT);",
     ),
     6: _project_change_triggers(),
+    7: (
+        "CREATE TABLE IF NOT EXISTS personas (id TEXT PRIMARY KEY, name_key TEXT NOT NULL UNIQUE, body TEXT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS persona_audio (persona_id TEXT NOT NULL, id TEXT NOT NULL, audio BLOB NOT NULL, PRIMARY KEY(persona_id, id))",
+    ),
 }
 
 

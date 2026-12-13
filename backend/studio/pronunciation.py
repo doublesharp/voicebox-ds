@@ -166,7 +166,7 @@ def supports_pronunciation_recordings(voice):
     return bool(voice and voice.get("engine") == "qwen" and voice.get("voice_type") == "cloned")
 
 
-def pronunciation_input(text, rules, profile_id=None, *, use_recordings=False):
+def pronunciation_input(text, rules, profile_id=None, *, use_recordings=False, persona_words=()):
     """Leftmost-longest matches; equal-length voice rules precede project rules.
 
     Aliases are literal. Inserted replacements are not scanned again, and the
@@ -177,6 +177,12 @@ def pronunciation_input(text, rules, profile_id=None, *, use_recordings=False):
         if (r["replacement"].strip() or (use_recordings and r.get("recording_asset_id")))
         and (r["profile_id"] is None or r["profile_id"] == profile_id)
     ]
+    # Stable sorting keeps project rules ahead of persona defaults for the same term.
+    applicable.extend(
+        dict(id=f"persona-{index}", source=word["source"], replacement=word["replacement"],
+             case_sensitive=False, whole_word=True, profile_id=None)
+        for index, word in enumerate(persona_words)
+    )
     applicable.sort(key=lambda r: (-len(r["source"]), r["profile_id"] is None))
     output, index = [], 0
     recordings = {}
@@ -206,6 +212,15 @@ def pronunciation_input(text, rules, profile_id=None, *, use_recordings=False):
     return "".join(output), list(recordings.values())
 
 
+def passage_pronunciation(passage, rules):
+    voice = passage.get("voice_snapshot") or {}
+    return pronunciation_input(
+        passage["text"], rules, passage.get("profile_id"),
+        use_recordings=supports_pronunciation_recordings(voice),
+        persona_words=voice.get("persona", {}).get("words", []),
+    )
+
+
 def spoken_text(text, rules, profile_id=None):
     return pronunciation_input(text, rules, profile_id)[0]
 
@@ -217,9 +232,8 @@ def apply_pronunciation_command(doc, payload):
     prior = doc.get("pronunciation_rules", [])
     affected = []
     for passage in doc["passages"]:
-        use_recordings = supports_pronunciation_recordings(passage.get("voice_snapshot"))
-        before = pronunciation_input(passage["text"], prior, passage.get("profile_id"), use_recordings=use_recordings)
-        after = pronunciation_input(passage["text"], rules, passage.get("profile_id"), use_recordings=use_recordings)
+        before = passage_pronunciation(passage, prior)
+        after = passage_pronunciation(passage, rules)
         if before != after:
             affected.append(passage)
     if any(p["locked"] for p in affected):

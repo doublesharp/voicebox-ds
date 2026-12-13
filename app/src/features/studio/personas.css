@@ -1,0 +1,183 @@
+.studio.persona-library {
+  width: min(660px, calc(100vw - 28px));
+  max-width: 660px;
+  max-height: min(90dvh, 930px);
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  padding: clamp(17px, 3.5vw, 28px);
+}
+.persona-library .persona-flow,
+.persona-sheet,
+.persona-words,
+.persona-recording,
+.persona-notice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.persona-library .persona-flow {
+  gap: 18px;
+}
+.persona-library .persona-flow > div:first-child {
+  padding-right: 15px;
+}
+.persona-library h2 {
+  font-size: 22px;
+}
+.persona-library h3 {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+.persona-library .studio-note,
+.persona-library small {
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+  font-weight: 400;
+}
+.persona-library .studio-field {
+  margin: 0;
+  min-width: 0;
+  font-size: 13px;
+}
+.persona-library .studio-field :is(input, textarea) {
+  font-size: 14px;
+  line-height: 1.45;
+}
+.persona-library input[type="range"] {
+  width: 100%;
+  accent-color: hsl(var(--primary));
+}
+.persona-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.3fr);
+  gap: 14px;
+}
+.persona-library .persona-actions,
+.persona-choices {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.persona-library .persona-end {
+  justify-content: flex-end;
+}
+.persona-library .persona-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.persona-select {
+  display: grid;
+  flex: 1 1 150px;
+  min-width: 0;
+  gap: 5px;
+  font-weight: 500;
+}
+.persona-select + button {
+  align-self: end;
+}
+.persona-sheet,
+.persona-empty,
+.persona-notice {
+  border: 1px solid hsl(var(--border));
+  border-radius: 14px;
+  padding: clamp(13px, 2.4vw, 20px);
+  background: linear-gradient(145deg, hsl(var(--primary) / 0.06), hsl(var(--card)) 65%);
+}
+.persona-stamp {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  color: hsl(var(--primary));
+  background: hsl(var(--primary) / 0.09);
+}
+.persona-empty {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 13px;
+  padding-block: 36px;
+}
+.persona-empty svg {
+  color: hsl(var(--primary));
+}
+.persona-empty button svg {
+  color: inherit;
+}
+.persona-empty p {
+  max-width: 370px;
+  color: hsl(var(--muted-foreground));
+  font-size: 14px;
+}
+.persona-sheet .persona-quote {
+  font-size: 16px;
+  line-height: 1.5;
+  padding-block: 4px;
+}
+.persona-choices button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 36px;
+  border-radius: 9px;
+  padding: 6px 10px;
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--background));
+  text-align: left;
+}
+.persona-choices button[aria-pressed="true"] {
+  background: hsl(var(--primary) / 0.07);
+  color: hsl(var(--primary));
+  border-color: currentColor;
+  font-weight: 600;
+}
+.persona-choices svg {
+  flex: none;
+}
+.persona-library details > summary {
+  font-size: 13px;
+  cursor: pointer;
+  font-weight: 500;
+  color: hsl(var(--primary));
+}
+.persona-library details[open] > * + * {
+  margin-top: 10px;
+}
+.persona-word {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.persona-library button.ui-button {
+  max-width: 100%;
+  white-space: normal;
+  min-height: 34px;
+  height: auto;
+  padding-block: 6px;
+}
+@media (max-width: 550px) {
+  .persona-intro {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .persona-library .persona-flow {
+    gap: 14px;
+  }
+  .persona-library .persona-actions {
+    gap: 7px;
+  }
+  .persona-library .persona-choices button {
+    min-height: 40px;
+  }
+  .persona-library :is(.persona-recording, .persona-end) .ui-button {
+    padding-inline: 10px;
+  }
+  .persona-stamp {
+    display: none;
+  }
+}

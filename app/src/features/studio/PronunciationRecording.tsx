@@ -40,8 +40,9 @@ export function GuidePlayback({ url, label }: { url: string; label: string }) {
             audio.pause();
             return;
           }
-          for (const other of audio.closest('.studio-pronunciation')?.querySelectorAll('audio') ??
-            []) {
+          for (const other of audio
+            .closest('.studio-pronunciation, .persona-library')
+            ?.querySelectorAll('audio') ?? []) {
             if (other !== audio) other.pause();
           }
           setFailed(false);

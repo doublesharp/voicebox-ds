@@ -325,7 +325,7 @@ class StudioStore:
     def _command(self, project_id, operation_id, expected_revision, type, payload, published, *, compact=False):
         request = dict(expected_revision=expected_revision, type=type, payload=payload)
         voice_snapshot = None
-        if type == "assign_voice":
+        if type in ("assign_voice", "assign_persona"):
             with self.connect() as db:
                 prior = self._operation(db, project_id, operation_id, request, compact=compact)
                 if prior is not None:
@@ -337,16 +337,22 @@ class StudioStore:
                 if (
                     not isinstance(ids, list)
                     or not ids
+                    or not all(isinstance(ident, str) for ident in ids)
                     or len(set(ids)) != len(ids)
                     or not set(ids) <= {p["id"] for p in project["document"]["passages"]}
                 ):
                     raise ValueError("Invalid passage IDs")
                 if any(p["locked"] for p in project["document"]["passages"] if p["id"] in ids):
                     raise ValueError("Passage is locked")
-            if self.voice_resolver is None:
-                raise ValueError("Voice resolver unavailable")
-            kwargs = {"model_size": payload["model_size"]} if "model_size" in payload else {}
-            voice_snapshot = self.voice_resolver(self, project_id, payload.get("profile_id"), **kwargs)
+            if type == "assign_persona":
+                from .voices import voice_variant
+
+                voice_snapshot = voice_variant("qwen", payload.get("model_size"))
+            else:
+                if self.voice_resolver is None:
+                    raise ValueError("Voice resolver unavailable")
+                kwargs = {"model_size": payload["model_size"]} if "model_size" in payload else {}
+                voice_snapshot = self.voice_resolver(self, project_id, payload.get("profile_id"), **kwargs)
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             prior = self._operation(db, project_id, operation_id, request, compact=compact)
@@ -436,8 +442,8 @@ class StudioStore:
                 raise NotFound("Item not found in project")
             return result
 
-        if kind in ("update_passage", "select_take", "delete_passage", "assign_voice"):
-            ids = payload.get("passage_ids", []) if kind == "assign_voice" else [payload.get("passage_id")]
+        if kind in ("update_passage", "select_take", "delete_passage", "assign_voice", "assign_persona"):
+            ids = payload.get("passage_ids", []) if kind in ("assign_voice", "assign_persona") else [payload.get("passage_id")]
             if any(find(passages, ident)["locked"] for ident in ids):
                 raise ValueError("Passage is locked")
         if kind == "set_production_cue":
@@ -514,9 +520,18 @@ class StudioStore:
             if previous_input != (p["text"], p["language"], p["direction"]):
                 p["input_revision"] += 1
                 p["selection_token"] += 1
-        elif kind == "assign_voice":
+        elif kind in ("assign_voice", "assign_persona"):
+            if kind == "assign_persona":
+                from .personas import cast
+
+                voice_snapshot = cast(self, db, project_id, payload, published, voice_snapshot)
             for ident in payload["passage_ids"]:
                 p = find(passages, ident)
+                prior = (p.get("voice_snapshot") or {}).get("persona")
+                if kind == "assign_persona":
+                    p["direction"]["speed"] = voice_snapshot["persona"]["speed"]
+                elif prior and p["direction"].get("speed") == prior["speed"]:
+                    p["direction"].pop("speed", None)
                 p["profile_id"] = payload["profile_id"]
                 p["voice_snapshot"] = copy.deepcopy(voice_snapshot)
                 p["input_revision"] += 1
