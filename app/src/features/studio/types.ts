@@ -36,6 +36,7 @@ export interface StudioTrack {
 }
 export interface StudioClip {
   id: string;
+  anchor?: { passage_id: string; phrase: string; offset: number };
   passage_id: string | null;
   take_id: string | null;
   asset_id: string;
@@ -51,9 +52,14 @@ export interface StudioClip {
   fade_out_total_samples?: number;
   fade_out_offset_samples?: number;
 }
-export type ProductionKind = 'video' | 'audiobook';
+export type ProductionKind = 'video' | 'audiobook' | 'podcast' | 'newscast' | 'review';
 export interface StudioDocument {
-  production?: { kind: ProductionKind; cues: Record<string, string> };
+  sound_palette?: string;
+  production?: {
+    kind: ProductionKind;
+    cues: Record<string, string>;
+    anchors?: Record<string, string>;
+  };
   schema_version: 1;
   sample_rate: 48000;
   channels: 2;
@@ -124,6 +130,7 @@ export interface StudioTake {
   request: Record<string, unknown>;
 }
 export interface StudioJob {
+  request?: { start_at?: number };
   id: string;
   kind: string;
   status: string;
@@ -197,6 +204,9 @@ export interface StudioEngine {
 }
 export type StudioCommandType =
   | 'set_production_cue'
+  | 'apply_retakes'
+  | 'cast_script'
+  | 'match_take'
   | 'set_pronunciation_rules'
   | 'set_video_reference'
   | 'set_scene_target'

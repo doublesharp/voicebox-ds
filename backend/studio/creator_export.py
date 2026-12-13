@@ -18,7 +18,11 @@ def timeline(wav: Path, meta: dict, kind: str):
     recipe = meta.get("recipe") or {}
     doc = recipe.get("document") or {}
     plan = doc.get("production", {})
-    if meta.get("format") != "wav" or recipe.get("kind") != "mix" or plan.get("kind") != kind:
+    if (
+        meta.get("format") != "wav"
+        or recipe.get("kind") != "mix"
+        or (plan.get("kind") != kind and not (kind == "video" and plan.get("kind") == "review"))
+    ):
         raise ValueError("Render a stereo WAV mix for this production first.")
     duration = sf.info(wav).duration
     tracks = doc["tracks"]
@@ -38,6 +42,33 @@ def timeline(wav: Path, meta: dict, kind: str):
         start = clip["start_sample"] / doc["sample_rate"]
         if start >= duration or (rows and rows[-1]["start"] == start):
             continue
+        phrase = plan.get("anchors", {}).get(pid)
+        if phrase and kind == "video" and pid not in seen:
+            from .production import phrase_position
+
+            fraction = phrase_position(p["text"], phrase)
+            if fraction is None:
+                raise ValueError("Review the phrase pinned to this shot.")
+            end = next(
+                (
+                    c["start_sample"] / doc["sample_rate"]
+                    for c in sorted(doc["clips"], key=lambda c: c["start_sample"])
+                    if c.get("passage_id") and c["start_sample"] > clip["start_sample"] and c["track_id"] in audible
+                ),
+                duration,
+            )
+            change = start + fraction * (min(duration, end) - start)
+            if change - start > 1 / 30 and min(duration, end) - change > 1 / 30:
+                rows.append(
+                    dict(
+                        id=clip["id"] + "-lead",
+                        start=start,
+                        title=p.get("chapter", ""),
+                        text=p["text"].split(phrase, 1)[0],
+                        cue="Lead-in",
+                    )
+                )
+                start = change
         seen.add(pid)
         rows.append(
             dict(

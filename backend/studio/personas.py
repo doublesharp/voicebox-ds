@@ -126,6 +126,7 @@ def save_persona(store, manifest, uploads, guides=()):
         db.execute("BEGIN IMMEDIATE")
         if model.id:
             previous = _current(db, model.id, model.revision)
+            db.execute("INSERT INTO persona_versions VALUES (?,?,?)", (model.id, model.revision, encode(previous)))
             old_guides = {w["guide_id"] for w in previous["words"] if w.get("guide_id")}
             saved = {r["id"]: r["duration"] for r in previous["readings"]}
         else:
@@ -157,6 +158,9 @@ def save_persona(store, manifest, uploads, guides=()):
                 raise ValueError("Choose a recording from the persona dictionary.")
             kept_guides.add(guide_id)
         for removed in (set(saved) - set(retained)) | (old_guides - kept_guides):
+            db.execute(
+                "INSERT INTO past_audio SELECT * FROM persona_audio WHERE persona_id=? AND id=?", (ident, removed)
+            )
             db.execute("DELETE FROM persona_audio WHERE persona_id=? AND id=?", (ident, removed))
         data["revision"] += 1
         db.execute(
@@ -249,6 +253,35 @@ def make_persona_router(store, call):
             status = 409 if isinstance(exc, Conflict) else 404 if isinstance(exc, NotFound) else 422
             raise HTTPException(status, detail=str(exc)) from exc
 
+    from .persona_packs import audio, history, pack, restore, unpack
+
+    @router.get("/{ident}/versions")
+    def versions(ident: str):
+        return {"items": call(history, store, ident)}
+
+    @router.get("/{ident}/versions/audio/{key}")
+    def previous_audio(ident: str, key: str):
+        with store.connect() as db:
+            return Response(call(audio, db, ident, key), media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+    @router.post("/{ident}/versions/{version}")
+    def restore_version(ident: str, version: int, revision: int):
+        return call(restore, store, ident, revision, version)
+
+    @router.get("/{ident}/pack")
+    def export_pack(
+        ident: str, revision: int, reading: str | None = None, speed: float | None = None, all_versions: bool = True
+    ):
+        return Response(
+            call(pack, store, ident, revision, reading, speed, all_versions),
+            media_type="application/zip",
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @router.post("/import")
+    def import_pack(file: UploadFile = File(...)):
+        return call(unpack, store, file.file)
+
     @router.get("")
     def library():
         with store.connect() as db:
@@ -273,6 +306,8 @@ def make_persona_router(store, call):
         with store.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             call(_current, db, ident, revision)
+            db.execute("DELETE FROM persona_versions WHERE persona_id=?", (ident,))
+            db.execute("DELETE FROM past_audio WHERE persona_id=?", (ident,))
             db.execute("DELETE FROM persona_audio WHERE persona_id=?", (ident,))
             db.execute("DELETE FROM personas WHERE id=?", (ident,))
         return {"id": ident}

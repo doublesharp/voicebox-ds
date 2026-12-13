@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -75,19 +75,31 @@ function TagForm({
   const [id, setId] = useState(existing ?? variants[0]?.id ?? 'new');
   const [label, setLabel] = useState('');
   const [sound, setSound] = useState('');
-  const [checked, check] = useState(new Set([passage.id + '@' + start]));
+  const [checked, check] = useState(new Set([`${passage.id}@${start}`]));
   const [error, fail] = useState('');
   const [limit, more] = useState(40);
   const choice = variants.find((r) => r.id === id);
-  const matches = project.document.passages.flatMap((p, i) =>
-    mentions(p.text, source).map((m) => ({ ...m, p, i, key: p.id + '@' + m.start })),
+  const matches = useMemo(
+    () =>
+      project.document.passages
+        .flatMap((p, i) =>
+          mentions(p.text, source).map((m) => ({ ...m, p, i, key: `${p.id}@${m.start}` })),
+        )
+        .sort(
+          (a, b) =>
+            Number(b.p.id === passage.id && b.start === start) -
+            Number(a.p.id === passage.id && a.start === start),
+        ),
+    [project.document.passages, source, passage.id, start],
   );
   const enabled = matches.filter(
     (m) =>
       !m.p.locked &&
       (!choice?.profile_id || choice.profile_id === m.p.profile_id) &&
       (!choice?.case_sensitive || choice.source === m.text) &&
-      (!choice?.recording_asset_id || choice.replacement || m.p.voice_snapshot?.engine === 'qwen'),
+      (!choice?.recording_asset_id ||
+        choice.replacement ||
+        (m.p.voice_snapshot?.engine === 'qwen' && m.p.voice_snapshot.voice_type === 'cloned')),
   );
   const available = new Set(enabled.map((m) => m.key));
   const selected = enabled.filter((m) => checked.has(m.key));
@@ -123,7 +135,10 @@ function TagForm({
       setCheckedPassages(ids);
       selectPassage(ids[0]);
       close();
-    } else fail('Could not save these tags. Check the script and try again.');
+    } else
+      fail(
+        session.getSnapshot().error || 'Could not save these tags. Check the script and try again.',
+      );
   };
   return (
     <>
@@ -184,47 +199,46 @@ function TagForm({
         </StudioButton>
       </div>
       <div className="production-rows">
-        {matches
-          .sort(
-            (a, b) =>
-              Number(b.p.id === passage.id && b.start === start) -
-              Number(a.p.id === passage.id && a.start === start),
-          )
-          .slice(0, limit)
-          .map((m) => {
-            const tag = rules.find(
-              (r) => r.id === m.p.pronunciation_tags?.find((t) => t.start === m.start)?.rule_id,
-            );
-            return (
-              <label className="production-row" key={m.key}>
-                <input
-                  type="checkbox"
-                  disabled={!available.has(m.key)}
-                  checked={available.has(m.key) && checked.has(m.key)}
-                  onChange={() => {
-                    const next = new Set(checked);
-                    if (next.has(m.key)) next.delete(m.key);
-                    else next.add(m.key);
-                    check(next);
-                  }}
-                />
-                <span>
-                  <small>
-                    {m.i + 1} · {String(m.p.role || m.p.voice_snapshot?.name || 'Script')} ·{' '}
-                    {tag?.context ?? 'Default'}
-                    {m.p.locked ? ' · Locked' : ''}
-                  </small>
-                  {m.before}
-                  <b>{m.text}</b>
-                  {m.after}
-                </span>
-              </label>
-            );
-          })}
+        {matches.slice(0, limit).map((m) => {
+          const tag = rules.find(
+            (r) => r.id === m.p.pronunciation_tags?.find((t) => t.start === m.start)?.rule_id,
+          );
+          return (
+            <label className="production-row" key={m.key}>
+              <input
+                type="checkbox"
+                disabled={!available.has(m.key)}
+                checked={available.has(m.key) && checked.has(m.key)}
+                onChange={() => {
+                  const next = new Set(checked);
+                  if (next.has(m.key)) next.delete(m.key);
+                  else next.add(m.key);
+                  check(next);
+                }}
+              />
+              <span>
+                <small>
+                  {m.i + 1} · {String(m.p.role || m.p.voice_snapshot?.name || 'Script')} ·{' '}
+                  {tag?.context ?? 'Default'}
+                  {m.p.locked ? ' · Locked' : ''}
+                </small>
+                {m.before}
+                <b>{m.text}</b>
+                {m.after}
+              </span>
+            </label>
+          );
+        })}
         {limit < matches.length && (
           <StudioButton onClick={() => more(limit + 80)}>Show more</StudioButton>
         )}
       </div>
+      {!available.size && (
+        <output>
+          No unlocked mentions can use this pronunciation. Recorded guides need a cloned Qwen voice
+          or a spoken alias.
+        </output>
+      )}
       <small>Tagged passages will be selected for review. Existing takes stay available.</small>
       {error && <p role="alert">{error}</p>}
       <div className="production-bar">

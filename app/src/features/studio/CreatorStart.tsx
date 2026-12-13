@@ -1,4 +1,13 @@
-import { ArrowUpRight, AudioLines, BookOpen, Clapperboard, FileUp } from 'lucide-react';
+import {
+  ArrowUpRight,
+  AudioLines,
+  BookOpen,
+  Clapperboard,
+  FileUp,
+  Mic,
+  PackageOpen,
+  Radio,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { StudioClient } from './client';
 import { bookSections } from './creator-cues';
@@ -19,6 +28,24 @@ export const formats = [
     title: 'Audiobook',
     detail: 'Turn an EPUB or text into chapters with a narrator and sound effects.',
     icon: BookOpen,
+  },
+  {
+    id: 'podcast',
+    title: 'Podcast',
+    detail: 'Cast a host and guests. Tag names and places as you go.',
+    icon: Mic,
+  },
+  {
+    id: 'newscast',
+    title: 'Newscast',
+    detail: 'Build a rundown, assign reporters and check names and locations.',
+    icon: Radio,
+  },
+  {
+    id: 'review',
+    title: 'Product review',
+    detail: 'Plan hands-on tests, check technical terms and film a verdict.',
+    icon: PackageOpen,
   },
   {
     id: 'audio',
@@ -58,6 +85,27 @@ function Illustration({ kind }: { kind: Format }) {
             <path d="m119 39 17 11-17 10Z" fill="currentColor" />
           </g>
         </>
+      ) : kind === 'review' ? (
+        <g>
+          <path d="m75 36 45-21 45 21-45 20z M75 36v31l45 20 45-20V36M120 56v31M96 26l45 20v13" />
+          <path d="m144 54 8 8 17-19" strokeWidth={5} />
+        </g>
+      ) : kind === 'newscast' ? (
+        <g>
+          <circle cx={120} cy={46} r={7} fill="currentColor" />
+          <path d="M103 29a24 24 0 0 0 0 34m34-34a24 24 0 0 1 0 34M93 19a38 38 0 0 0 0 54m54-54a38 38 0 0 1 0 54M107 90l13-44 13 44m-21-15h16" />
+        </g>
+      ) : kind === 'podcast' ? (
+        <g stroke="currentColor">
+          <rect x={98} y={10} width={44} height={58} rx={22} />
+          <path d="M87 42a33 33 0 0 0 66 0 M120 75v14m-18 0h36 M99 29h9m-9 11h9m-9 11h9m34-22h-9m9 11h-9m9 11h-9" />
+          {[13, 26, 44, 29, 15].map((h, i) => (
+            <path
+              key={h}
+              d={`M${25 + i * 10} ${48 - h / 2}v${h}M${175 + i * 10} ${48 - h / 2}v${h}`}
+            />
+          ))}
+        </g>
       ) : kind === 'audiobook' ? (
         <>
           <path d="M65 37v41q28-7 55 5 27-12 55-5V37" opacity=".6" />
@@ -244,7 +292,7 @@ export function EpubImport({
               onClick={() => {
                 const text = book.chapters
                   .filter((_, i) => included[i])
-                  .map((part) => '## ' + part.title + '\n' + part.text)
+                  .map((part) => `## ${part.title}\n${part.text}`)
                   .join('\n\n');
                 onImport(book.title, text);
                 setBook(undefined);

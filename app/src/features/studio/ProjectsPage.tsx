@@ -54,6 +54,7 @@ export function ProjectsPage() {
   const [storyId, setStoryId] = useState('');
   const [name, setName] = useState('');
   const [label, setLabel] = useState('');
+  const scriptBox = useRef<HTMLTextAreaElement>(null);
   const [script, setScript] = useState('');
   const [format, setFormat] = useState<Format>('audio');
   const [bookPending, setBookPending] = useState(false);
@@ -186,7 +187,7 @@ export function ProjectsPage() {
         <header className="studio-landing-header">
           <div>
             <h1>Projects</h1>
-            <p className="studio-note">Create a video, narrate a book or mix audio.</p>
+            <p className="studio-note">Create a show, review a product or narrate a book.</p>
           </div>
           <div className="studio-project-actions">
             {!toolbarTarget && projectMenus}
@@ -262,18 +263,68 @@ export function ProjectsPage() {
                 }}
               />
             )}
+            {(format === 'review' || format === 'newscast' || format === 'podcast') && (
+              <section className="creator-import">
+                <strong>
+                  {format === 'newscast'
+                    ? 'Build the rundown'
+                    : format === 'review'
+                      ? 'Build your review'
+                      : 'Build the episode'}
+                </strong>
+                <small>Add a section, then write the lines. Headings stay out of narration.</small>
+                <div className="studio-action-row">
+                  {(format === 'newscast'
+                    ? ['Headlines', 'Top story', 'Live report', 'Weather', 'Sign-off']
+                    : format === 'review'
+                      ? ['Hook', 'Design', 'Hands-on tests', 'Trade-offs', 'Verdict']
+                      : ['Introduction', 'Interview', 'Recap']
+                  ).map((part) => (
+                    <StudioButton
+                      key={part}
+                      onClick={() => {
+                        setScript((prev) =>
+                          [prev.trimEnd(), `## ${part}\n`].filter(Boolean).join('\n\n'),
+                        );
+                        requestAnimationFrame(() => {
+                          const el = scriptBox.current;
+                          if (el) {
+                            el.focus();
+                            el.setSelectionRange(el.value.length, el.value.length);
+                            el.scrollTop = el.scrollHeight;
+                          }
+                        });
+                      }}
+                    >
+                      {part}
+                    </StudioButton>
+                  ))}
+                </div>
+              </section>
+            )}
             <Field
               label="Script"
-              hint="Use ## for a chapter title. Leave blank to start with audio."
+              hint={
+                format === 'newscast'
+                  ? 'Use ## for a story headline, then label your lines Anchor:, Reporter: or Correspondent:.'
+                  : format === 'podcast'
+                    ? 'Start each line with a speaker name, such as Host: or Guest:. Review speakers in Cast & production.'
+                    : 'Use ## for a chapter title. Leave blank to start with audio.'
+              }
             >
               <Textarea
+                ref={scriptBox}
                 value={script}
                 onChange={(e) => setScript(e.target.value)}
                 rows={5}
                 placeholder={
-                  format === 'video'
-                    ? 'One scene per paragraph. Leave a blank line between scenes.'
-                    : 'Separate passages with a blank line.'
+                  format === 'newscast'
+                    ? '## Top story\nAnchor: We go live to Mira.\nReporter: Good evening.'
+                    : format === 'podcast'
+                      ? 'Host: Welcome to the show.\nGuest: Thanks for having me.'
+                      : format === 'video'
+                        ? 'One scene per paragraph. Leave a blank line between scenes.'
+                        : 'Separate passages with a blank line.'
                 }
               />
             </Field>

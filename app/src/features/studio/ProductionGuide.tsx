@@ -45,7 +45,7 @@ export function ProductionGuide({
   const doc = project.document;
   const plan = doc.production;
   if (!plan || !doc.passages.length) return null;
-  const book = plan.kind === 'audiobook';
+  const book = plan.kind !== 'video' && plan.kind !== 'review';
   const byId = new Map(project.takes.map((t) => [t.id, t]));
   const unassigned = doc.passages.filter((p) => !p.locked && !p.profile_id);
   const needs = doc.passages.filter((p) => {
@@ -63,7 +63,17 @@ export function ProductionGuide({
     <section className="production-guide" aria-label="Production progress">
       <div className="production-head">
         <Icon size={18} />
-        <strong>{book ? 'Audiobook' : 'YouTube video'}</strong>
+        <strong>
+          {plan.kind === 'review'
+            ? 'Product review'
+            : plan.kind === 'newscast'
+              ? 'Newscast'
+              : plan.kind === 'podcast'
+                ? 'Podcast'
+                : book
+                  ? 'Audiobook'
+                  : 'YouTube video'}
+        </strong>
         <span>
           {done} of {doc.passages.length} ready
         </span>
@@ -140,9 +150,15 @@ export function ProductionGuide({
         )}
       </div>
       <p className="studio-note">
-        {book
-          ? 'Add sound cues below. Place effects after adding narration to the mix.'
-          : 'Plan a shot below each passage. Pair images or video with a WAV mix in Deliver.'}
+        {plan.kind === 'review'
+          ? 'Check brands and specs in Cast & production. Plan a shot for each test or comparison.'
+          : plan.kind === 'newscast'
+            ? 'Open Cast & production to review the rundown, assign reporters and check pronunciations.'
+            : plan.kind === 'podcast'
+              ? 'Assign hosts and guests in Cast & production. Select a name in the script to tag how it sounds.'
+              : book
+                ? 'Add sound cues below. Place effects after adding narration to the mix.'
+                : 'Plan a shot below each passage. Pair images or video with a WAV mix in Deliver.'}
       </p>
     </section>
   );
@@ -161,7 +177,7 @@ export function PassageCue({
   const [open, setOpen] = useState(false);
   const plan = project.document.production;
   if (!plan) return null;
-  const book = plan.kind === 'audiobook';
+  const book = plan.kind !== 'video' && plan.kind !== 'review';
   const saved = plan.cues[passage.id];
   const sound = suggestSound(text);
   const Icon = book ? Music2 : ImageIcon;
@@ -186,7 +202,22 @@ export function PassageCue({
             passage={passage}
             book={book}
             saved={saved || ''}
-            suggestion={book ? sound?.name || '' : suggestShot(text, index)}
+            suggestion={
+              book
+                ? sound?.name || ''
+                : (plan.kind === 'review' &&
+                    (
+                      {
+                        Hook: 'Show the product in use before revealing the name.',
+                        Design: 'Close-up of materials, ports and controls.',
+                        'Hands-on tests': 'Show the test setup and actual result in one shot.',
+                        'Trade-offs':
+                          'Side by side with the alternative under the same conditions.',
+                        Verdict: 'Product in context with the final recommendation.',
+                      } as Record<string, string>
+                    )[passage.chapter ?? '']) ||
+                  suggestShot(text, index)
+            }
             disabled={!canMutate || actionBusy}
             close={() => setOpen(false)}
           />
@@ -214,6 +245,9 @@ function CueEditor({
   const studio = useStudio();
   const { project, session } = studio;
   const [note, setNote] = useState(saved || suggestion);
+  const previous = project.document.production?.anchors?.[passage.id] ?? '';
+  const [phrase, pin] = useState(previous);
+  const ambiguous = !!phrase.trim() && passage.text.split(phrase.trim()).length !== 2;
   const [error, setError] = useState('');
   return (
     <div className="creator-cues">
@@ -229,12 +263,35 @@ function CueEditor({
           placeholder={book ? 'Distant footsteps, fading slowly' : 'Close-up of the subject'}
         />
       </Field>
+      <Field
+        label="Pin to phrase"
+        hint={
+          ambiguous
+            ? 'Use exact words that occur just once.'
+            : book
+              ? 'Estimate timing from the phrase. Move the effect manually to unpin it.'
+              : 'Start a new shot near these words. Timing is estimated from the scene length.'
+        }
+      >
+        <Input
+          maxLength={160}
+          placeholder="Optional words from this passage"
+          value={phrase}
+          onChange={(e) => pin(e.target.value)}
+        />
+      </Field>
       <div className="studio-action-row">
         <StudioButton
           primary
-          disabled={disabled || note.trim() === saved}
+          disabled={disabled || ambiguous || (note.trim() === saved && phrase.trim() === previous)}
           onClick={async () => {
-            if (await session.command('set_production_cue', { passage_id: passage.id, note }))
+            if (
+              await session.command('set_production_cue', {
+                passage_id: passage.id,
+                note,
+                phrase: phrase.trim(),
+              })
+            )
               close();
             else setError('Could not save the cue. Check the project and try again.');
           }}
@@ -243,7 +300,14 @@ function CueEditor({
         </StudioButton>
         <StudioButton onClick={close}>Cancel</StudioButton>
       </div>
-      {book && <SoundPicker passage={passage} disabled={disabled} report={setError} />}
+      {book && (
+        <SoundPicker
+          phrase={phrase.trim()}
+          passage={passage}
+          disabled={disabled || ambiguous}
+          report={setError}
+        />
+      )}
       {error && (
         <p className="studio-error" role="alert">
           {error}
@@ -259,16 +323,22 @@ function CueEditor({
 }
 
 function SoundPicker({
+  phrase,
   passage,
   disabled,
   report,
 }: {
   passage: StudioPassage;
   disabled: boolean;
+  phrase: string;
   report: (value: string) => void;
 }) {
   const studio = useStudio();
-  const [kind, setKind] = useState<Sound>(suggestSound(passage.text)?.id ?? 'rain');
+  const [kind, setKind] = useState<Sound>(
+    suggestSound(passage.text)?.id ??
+      sounds.find((s) => s.id === studio.project.document.sound_palette)?.id ??
+      'rain',
+  );
   const [file, setFile] = useState<File>();
   const [url, setUrl] = useState('');
   const [offset, setOffset] = useState('0');
@@ -331,7 +401,11 @@ function SoundPicker({
         <p className="studio-note">Add the narration to Mix first to position this effect.</p>
       ) : (
         <>
-          <Field label="Seconds from the first clip of this passage">
+          <Field
+            label={
+              phrase ? 'Seconds after the phrase' : 'Seconds from the first clip of this passage'
+            }
+          >
             <Input
               type="number"
               value={offset}
@@ -356,6 +430,15 @@ function SoundPicker({
                       kind: 'sfx',
                       name: preview.name,
                       start_sample: at,
+                      ...(phrase
+                        ? {
+                            anchor: {
+                              passage_id: passage.id,
+                              phrase,
+                              offset: Math.round(Number(offset) * doc.sample_rate),
+                            },
+                          }
+                        : {}),
                     })
                   )
                     setNotice('Added to Mix. Adjust the clip there or use Undo to remove it.');
@@ -367,7 +450,9 @@ function SoundPicker({
             }
           >
             <Plus size={14} />
-            Add at {at === null ? '…' : formatTime(at / doc.sample_rate)}
+            {phrase
+              ? 'Add at phrase'
+              : `Add at ${at === null ? '…' : formatTime(at / doc.sample_rate)}`}
           </StudioButton>
         </>
       )}

@@ -325,6 +325,28 @@ class StudioStore:
     def _command(self, project_id, operation_id, expected_revision, type, payload, published, *, compact=False):
         request = dict(expected_revision=expected_revision, type=type, payload=payload)
         voice_snapshot = None
+        if type == "cast_script":
+            voice_snapshot = {}
+            groups = payload.get("passages")
+            if not isinstance(groups, dict) or any(not isinstance(parts, list) for parts in groups.values()):
+                raise ValueError("Invalid cast")
+            with self.connect() as db:
+                prior = self._operation(db, project_id, operation_id, request, compact=compact)
+                if prior is not None:
+                    return prior
+                project = self._project(db, project_id, compact=True)
+                if project["revision"] != expected_revision:
+                    raise Conflict("Project revision changed", project["revision"])
+            for parts in groups.values():
+                for part in parts:
+                    if not isinstance(part, dict):
+                        raise ValueError("Invalid cast line")
+                    ident = part.get("profile_id")
+                    if ident and not part.get("reading_id"):
+                        if not isinstance(ident, str) or self.voice_resolver is None:
+                            raise ValueError("Choose a local voice.")
+                        if ident not in voice_snapshot:
+                            voice_snapshot[ident] = self.voice_resolver(self, project_id, ident)
         if type in ("assign_voice", "assign_persona"):
             with self.connect() as db:
                 prior = self._operation(db, project_id, operation_id, request, compact=compact)
@@ -390,6 +412,10 @@ class StudioStore:
                 state = {**state, "document": restored}
             else:
                 self._apply(db, project_id, state, type, payload, voice_snapshot, published)
+                if any("anchor" in c for c in state["document"]["clips"]):
+                    from .production import align_effects
+
+                    align_effects(self, db, project_id, state["document"])
                 undo.append(dict(document=doc, name=row["name"], client_label=row["client_label"]))
                 redo.clear()
             from .archive import _validate_document
@@ -446,7 +472,25 @@ class StudioStore:
             ids = payload.get("passage_ids", []) if kind in ("assign_voice", "assign_persona") else [payload.get("passage_id")]
             if any(find(passages, ident)["locked"] for ident in ids):
                 raise ValueError("Passage is locked")
-        if kind == "set_production_cue":
+        if kind == "cast_script":
+            from .casting import apply_cast
+
+            apply_cast(self, db, project_id, doc, payload, published, voice_snapshot)
+            if "mix" in payload:
+                self._apply(db, project_id, state, "update_mix", payload["mix"])
+            if "rules" in payload:
+                from .pronunciation import apply_pronunciation_command
+
+                apply_pronunciation_command(doc, {"rules": payload["rules"]})
+        elif kind == "apply_retakes":
+            from .retakes import retime
+
+            retime(self, db, project_id, state, payload)
+        elif kind == "match_take":
+            from .casting import match_take
+
+            match_take(db, project_id, doc, payload)
+        elif kind == "set_production_cue":
             from .production import edit_production
 
             edit_production(doc, payload)
@@ -554,6 +598,7 @@ class StudioStore:
             doc["clips"] = [c for c in clips if c["passage_id"] != p["id"]]
             doc.get("scene_targets", {}).pop(p["id"], None)
             doc.get("production", {}).get("cues", {}).pop(p["id"], None)
+            doc.get("production", {}).get("anchors", {}).pop(p["id"], None)
         elif kind == "reorder_passages":
             ids = payload.get("passage_ids")
             if not isinstance(ids, list) or len(ids) != len(passages) or set(ids) != {p["id"] for p in passages}:
@@ -666,6 +711,8 @@ class StudioStore:
             elif kind == "duplicate_clip":
                 clips.append({**clip, "id": uid()})
             elif kind == "update_clip":
+                if "start_sample" in payload and clip["start_sample"] != payload["start_sample"]:
+                    clip.pop("anchor", None)
                 trim_changed = any(
                     key in payload and payload[key] != clip[key]
                     for key in ("trim_start_sample", "trim_end_sample")
@@ -688,6 +735,7 @@ class StudioStore:
                         clip[key] = payload[key]
                 self._validate_clip(db, project_id, doc, clip)
             else:
+                clip.pop("anchor", None)
                 at = payload.get("at_sample")
                 length = self._clip_length(db, project_id, doc, clip)
                 if type(at) is not int or not clip["start_sample"] < at < clip["start_sample"] + length:
@@ -734,6 +782,15 @@ class StudioStore:
                 fade_in_samples=0,
                 fade_out_samples=0,
             )
+            if payload.get("anchor") is not None:
+                anchor = payload["anchor"]
+                if not isinstance(anchor, dict):
+                    raise ValueError("Invalid sound anchor")
+                from .production import phrase_position
+
+                if phrase_position(find(passages, anchor.get("passage_id"))["text"], anchor.get("phrase")) is None:
+                    raise ValueError("Choose an unambiguous phrase.")
+                clip["anchor"] = anchor
             self._validate_clip(db, project_id, doc, clip)
             clips.append(clip)
         elif kind == "insert_passages":

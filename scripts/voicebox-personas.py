@@ -1,4 +1,4 @@
-"""JSON CLI for the local Voicebox persona library. Run with --help for options."""
+"""JSON CLI for the local Voicebox persona library and Studio projects. Run with --help for options."""
 
 import argparse
 import json
@@ -32,6 +32,42 @@ def main():
         default=[],
         help="One file per word with guide_id=upload",
     )
+    versions = sub.add_parser("versions", help="List earlier versions of a persona.")
+    versions.add_argument("persona_id")
+    restore = sub.add_parser("restore", help="Restore a version as a new revision.")
+    restore.add_argument("persona_id")
+    restore.add_argument("version", type=int)
+    restore.add_argument("--revision", type=int, required=True)
+    backup = sub.add_parser(
+        "backup", help="Write a private pack including original recordings."
+    )
+    backup.add_argument("persona_id")
+    backup.add_argument("file", type=Path)
+    backup.add_argument("--revision", type=int, required=True)
+    backup.add_argument("--current-only", action="store_true")
+    restore_pack = sub.add_parser(
+        "import", help="Create a new persona from a private pack."
+    )
+    restore_pack.add_argument("file", type=Path)
+    sub.add_parser("projects")
+    sub.add_parser(
+        "create",
+        help="Pass the project name, script and production type as JSON on stdin.",
+    )
+    for action in (
+        "project",
+        "pause",
+        "resume",
+        "cancel",
+        "generate",
+        "excerpt",
+        "command",
+    ):
+        cmd = sub.add_parser(
+            action,
+            help="Generate, excerpt and command read a Studio v1 JSON body from stdin.",
+        )
+        cmd.add_argument("project_id")
     for action in ("direction", "audition"):
         cmd = sub.add_parser(action, help="Pass the JSON request on stdin.")
         cmd.add_argument("persona_id")
@@ -43,6 +79,54 @@ def main():
     ) as client:
         if args.action == "list":
             response = client.get("personas")
+        elif args.action == "projects":
+            response = client.get("projects")
+        elif args.action == "create":
+            response = client.post("projects", json=json.load(sys.stdin))
+        elif hasattr(args, "project_id"):
+            path = "projects/" + quote(args.project_id, safe="")
+            if args.action == "project":
+                response = client.get(path)
+            elif args.action in ("pause", "resume", "cancel"):
+                response = client.post(f"{path}/production-queue/{args.action}")
+            else:
+                endpoint = {
+                    "command": "commands",
+                    "excerpt": "excerpt",
+                    "generate": "generation-jobs",
+                }[args.action]
+                response = client.post(f"{path}/{endpoint}", json=json.load(sys.stdin))
+        elif args.action == "import":
+            with args.file.open("rb") as data:
+                response = client.post(
+                    "personas/import", files={"file": (args.file.name, data)}
+                )
+        elif args.action in ("versions", "restore", "backup"):
+            path = "personas/" + quote(args.persona_id, safe="")
+            if args.action == "versions":
+                response = client.get(f"{path}/versions")
+            elif args.action == "restore":
+                response = client.post(
+                    f"{path}/versions/{args.version}",
+                    params={"revision": args.revision},
+                )
+            else:
+                response = client.get(
+                    f"{path}/pack",
+                    params={
+                        "revision": args.revision,
+                        "all_versions": not args.current_only,
+                    },
+                )
+                if response.is_success:
+                    with args.file.open("xb") as output:
+                        output.write(response.content)
+                    print(
+                        json.dumps(
+                            {"file": str(args.file), "bytes": len(response.content)}
+                        )
+                    )
+                    return 0
         elif args.action == "save":
             manifest = json.load(sys.stdin)
             with ExitStack() as stack:

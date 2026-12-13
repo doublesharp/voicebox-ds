@@ -16,6 +16,7 @@ import { ContextWord } from './ContextWord';
 import { useStudio } from './context';
 import { isJobActive, splitScriptWithChapters, takeChange } from './domain';
 import { PersonaLibrary } from './PersonaLibrary';
+import { ProductionDesk } from './ProductionDesk';
 import { PassageCue, ProductionGuide } from './ProductionGuide';
 import { EmptyState, Field, StudioButton } from './ui';
 
@@ -73,6 +74,7 @@ export function ScriptEditor({
               </span>
             </div>
             <div className="studio-action-row">
+              <ProductionDesk />
               {onOpenPronunciation && (
                 <button
                   type="button"

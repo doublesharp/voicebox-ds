@@ -94,10 +94,13 @@
   display: block;
   margin-bottom: 4px;
 }
+.production-box mark,
 .production-row b {
   background-color: hsl(var(--primary) / 0.1);
   color: hsl(var(--primary));
+  font-weight: 650;
   border-radius: 4px;
+  padding-inline: 2px;
 }
 .production-tabs {
   display: flex;
@@ -122,7 +125,9 @@
 }
 .production-panel footer {
   position: sticky;
-  bottom: -1px;
+  bottom: calc(-1 * clamp(16px, 3vw, 28px));
+  border-top: 1px solid hsl(var(--border));
+  align-items: center;
   display: flex;
   justify-content: flex-end;
   gap: 12px;
@@ -134,6 +139,15 @@
   width: min(37%, 170px);
 }
 @media (max-width: 550px) {
+  .production-tabs {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 4px;
+  }
+  .production-tabs button {
+    font-size: 12px;
+    padding: 5px 4px;
+  }
   .production-panel .studio-field-grid {
     grid-template-columns: 1fr;
   }

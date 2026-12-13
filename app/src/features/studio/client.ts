@@ -185,6 +185,23 @@ export class StudioClient implements StudioTransport {
       signal,
     });
   }
+  versions(id: string, signal?: AbortSignal) {
+    return this.request<{ items: Persona[] }>(`/personas/${encodeURIComponent(id)}/versions`, {
+      signal,
+    });
+  }
+  restorePersona(p: Persona, version: number) {
+    return this.post<Persona>(
+      `/personas/${encodeURIComponent(p.id)}/versions/${version}?revision=${p.revision}`,
+      {},
+    );
+  }
+  importPersona(file: File) {
+    return this.upload<{ persona: Persona; preference?: { reading: string; speed: number } }>(
+      '/personas/import',
+      file,
+    );
+  }
   personas(signal?: AbortSignal) {
     return this.request<{ items: Persona[] }>('/personas', { signal });
   }
@@ -221,6 +238,7 @@ export class StudioClient implements StudioTransport {
       count: 1 | 2 | 3;
       adopt: boolean;
       commercial_only?: boolean;
+      start_at?: number;
       phrase_text?: string;
     },
   ) {
@@ -241,6 +259,19 @@ export class StudioClient implements StudioTransport {
     },
   ) {
     return this.post<{ job: StudioJob }>(`/projects/${encodeURIComponent(id)}/render-jobs`, input);
+  }
+  excerpt(project: StudioProject, ids: string[], name: string) {
+    return this.post<StudioProject>(`/projects/${encodeURIComponent(project.id)}/excerpt`, {
+      revision: project.revision,
+      ids,
+      name,
+    });
+  }
+  controlQueue(id: string, action: 'pause' | 'resume' | 'cancel') {
+    return this.post<{ changed: number }>(
+      `/projects/${encodeURIComponent(id)}/production-queue/${action}`,
+      {},
+    );
   }
   job(id: string) {
     return this.request<StudioJob>(`/jobs/${encodeURIComponent(id)}`);

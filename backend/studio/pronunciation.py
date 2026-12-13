@@ -2,6 +2,7 @@
 
 import copy
 import re
+from bisect import bisect_right
 
 # Curated starter pronunciation glossaries for technical narration workflows.
 BUILTIN_PRONUNCIATION_PACKS: dict[str, dict] = {
@@ -86,6 +87,8 @@ def scan_script_jargon(passages: list[dict], existing_rules: list[dict] | None =
     """Identify acronyms, hex literals, units, and identifiers not covered by current rules."""
     covered = set()
     for rule in existing_rules or []:
+        if rule.get("context"):
+            continue
         source = rule.get("source", "")
         exact = bool(rule.get("case_sensitive"))
         covered.add((rule.get("profile_id"), exact, source if exact else source.lower()))
@@ -123,7 +126,16 @@ def validate_rules(rules):
     if not isinstance(rules, list) or len(rules) > 200:
         raise ValueError("Pronunciation rules must be a list of at most 200 entries")
     result, identifiers = [], set()
-    allowed = {"id", "source", "replacement", "profile_id", "case_sensitive", "whole_word", "recording_asset_id", "context"}
+    allowed = {
+        "id",
+        "source",
+        "replacement",
+        "profile_id",
+        "case_sensitive",
+        "whole_word",
+        "recording_asset_id",
+        "context",
+    }
     for value in rules:
         if not isinstance(value, dict) or set(value) - allowed:
             raise ValueError("Invalid pronunciation rule")
@@ -138,8 +150,19 @@ def validate_rules(rules):
             or not isinstance(replacement, str)
             or len(replacement) > 500
             or (not replacement.strip() and not recording)
-            or (recording is not None and (not isinstance(recording, str) or not recording.strip() or len(recording) > 120))
-            or ("context" in rule and (not isinstance(rule["context"], str) or not rule["context"].strip() or len(rule["context"]) > 80 or not rule["context"].isprintable()))
+            or (
+                recording is not None
+                and (not isinstance(recording, str) or not recording.strip() or len(recording) > 120)
+            )
+            or (
+                "context" in rule
+                and (
+                    not isinstance(rule["context"], str)
+                    or not rule["context"].strip()
+                    or len(rule["context"]) > 80
+                    or not rule["context"].isprintable()
+                )
+            )
             or rule["id"] in identifiers
             or (
                 rule["profile_id"] is not None
@@ -186,18 +209,25 @@ def pronunciation_input(text, rules, profile_id=None, *, use_recordings=False, p
     )
     applicable.sort(key=lambda r: (-len(r["source"]), r["profile_id"] is None))
     chosen = {t["start"]: t["rule_id"] for t in tags}
-    ordinary = [r for r in applicable if not r.get("context")]
-    explicit = {r["id"]: r for r in applicable if r.get("context")}
-    starts = sorted(chosen)
+    # Keep the order of equally long matches while skipping unrelated rules in long scripts.
+    ordinary = {}
+    explicit = {}
+    for rule in applicable:
+        if rule.get("context"):
+            explicit[rule["id"]] = rule
+        else:
+            ordinary.setdefault(rule["source"][0].lower(), []).append(rule)
+    starts = sorted(i for i, key in chosen.items() if key in explicit)
     output, index = [], 0
     recordings = {}
     while index < len(text):
         pinned = explicit.get(chosen.get(index))
-        for rule in ([pinned, *ordinary] if pinned else ordinary):
+        matches = ordinary.get(text[index].lower(), ())
+        next_index = bisect_right(starts, index)
+        boundary = starts[next_index] if next_index < len(starts) else len(text)
+        for rule in [pinned, *matches] if pinned else matches:
             end = index + len(rule["source"])
-            if rule is not pinned and any(index < start < end and chosen[start] in explicit for start in starts):
-                continue
-            if end > len(text):
+            if end > boundary:
                 continue
             actual = text[index:end]
             source = rule["source"]
@@ -223,9 +253,12 @@ def pronunciation_input(text, rules, profile_id=None, *, use_recordings=False, p
 def passage_pronunciation(passage, rules):
     voice = passage.get("voice_snapshot") or {}
     return pronunciation_input(
-        passage["text"], rules, passage.get("profile_id"),
+        passage["text"],
+        rules,
+        passage.get("profile_id"),
         use_recordings=supports_pronunciation_recordings(voice),
-        persona_words=voice.get("persona", {}).get("words", []), tags=passage.get("pronunciation_tags", []),
+        persona_words=voice.get("persona", {}).get("words", []),
+        tags=passage.get("pronunciation_tags", []),
     )
 
 
@@ -238,7 +271,8 @@ def tag_matches(text, start, rule):
     end = start + len(source)
     actual = text[start:end]
     return (actual == source if rule["case_sensitive"] else actual.lower() == source.lower()) and (
-        not rule["whole_word"] or ((not start or not _word(text[start-1])) and (end == len(text) or not _word(text[end])))
+        not rule["whole_word"]
+        or ((not start or not _word(text[start - 1])) and (end == len(text) or not _word(text[end])))
     )
 
 
@@ -249,12 +283,21 @@ def checked_tags(passage, rules, tags, *, prune=False):
     text = passage["text"]
     kept, end = [], 0
     for tag in tags:
-        if not isinstance(tag, dict) or set(tag) != {"start", "rule_id"} or type(tag["start"]) is not int or not isinstance(tag["rule_id"], str):
+        if (
+            not isinstance(tag, dict)
+            or set(tag) != {"start", "rule_id"}
+            or type(tag["start"]) is not int
+            or not isinstance(tag["rule_id"], str)
+        ):
             raise ValueError("Invalid pronunciation tag")
         rule = choices.get(tag["rule_id"])
         start = tag["start"]
-        if (not rule or not end <= start < len(text) or not tag_matches(text, start, rule)
-                or rule.get("profile_id") not in (None, passage.get("profile_id"))):
+        if (
+            not rule
+            or not end <= start < len(text)
+            or not tag_matches(text, start, rule)
+            or rule.get("profile_id") not in (None, passage.get("profile_id"))
+        ):
             if prune:
                 continue
             raise ValueError("The tagged word or voice changed. Review the pronunciation.")
@@ -274,11 +317,14 @@ def refresh_tags(passage, rules, previous_text=None):
         limit = min(len(previous_text), len(new))
         while left < limit and previous_text[left] == new[left]:
             left += 1
-        while right < limit - left and previous_text[-right-1] == new[-right-1]:
+        while right < limit - left and previous_text[-right - 1] == new[-right - 1]:
             right += 1
         sizes = {r["id"]: len(r["source"]) for r in rules}
-        tags = [dict(t, start=t["start"] + (0 if t["start"] < left else len(new)-len(previous_text)))
-                for t in tags if t["start"] + sizes[t["rule_id"]] <= left or t["start"] >= len(previous_text)-right]
+        tags = [
+            dict(t, start=t["start"] + (0 if t["start"] < left else len(new) - len(previous_text)))
+            for t in tags
+            if t["start"] + sizes[t["rule_id"]] <= left or t["start"] >= len(previous_text) - right
+        ]
     passage["pronunciation_tags"] = checked_tags(passage, rules, tags, prune=True)
 
 

@@ -1,17 +1,17 @@
 """HTTP interface for the independent studio store."""
 
 import asyncio
-import copy
-from concurrent.futures import Future
 import zipfile
 from typing import Literal
+
 from fastapi import APIRouter, File, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
+from pydantic import BaseModel, Field, StrictStr
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field, StrictStr
+
 from ..utils.async_work import run_blocking
-from .jobs import StudioJobs
+from .jobs import StudioJobs, job_worker, on_loop
 from .storage import Conflict, NotFound, uid
 
 
@@ -20,8 +20,14 @@ class Create(BaseModel):
     client_label: str | None = None
     script: str = ""
     chapters: list[StrictStr | None] | None = None
-    production: Literal["video", "audiobook"] | None = None
+    production: Literal["video", "audiobook", "podcast", "newscast", "review"] | None = None
     language: str = "en"
+
+
+class Excerpt(BaseModel):
+    revision: int
+    ids: list[str]
+    name: str
 
 
 class Command(BaseModel):
@@ -58,7 +64,12 @@ class Generate(BaseModel):
     count: int = Field(ge=1, le=3)
     adopt: bool
     commercial_only: bool = False
+    start_at: int | None = None
     phrase_text: str | None = Field(default=None, min_length=1, max_length=1000)
+
+    def submission(self):
+        values = self.model_dump(exclude={"idempotency_key"}, exclude_none=True)
+        return dict(key=self.idempotency_key, **values)
 
 
 class StoryImport(BaseModel):
@@ -67,13 +78,13 @@ class StoryImport(BaseModel):
 
 def make_router(store, jobs=None):
     router = APIRouter(prefix="/studio/v1")
-    from .preview import make_preview_router
-    from .waveforms import make_waveform_router
     from .audition import make_audition_router
-    from .reviews import make_review_router
-    from .cleanup import make_cleanup_router
     from .captions import make_caption_router
     from .chapters import make_chapter_router
+    from .cleanup import make_cleanup_router
+    from .preview import make_preview_router
+    from .reviews import make_review_router
+    from .waveforms import make_waveform_router
 
     router.include_router(make_preview_router(store))
     router.include_router(make_waveform_router(store))
@@ -107,27 +118,14 @@ def make_router(store, jobs=None):
 
     router.include_router(make_persona_router(store, call))
 
-    def on_loop(loop, callback):
-        # Admission owns its worker until enqueue/schedule has completed on-loop.
-        def forwarded(*args):
-            result = Future()
-            def invoke():
-                try:
-                    result.set_result(callback(*args))
-                except BaseException as error:
-                    result.set_exception(error)
-            loop.call_soon_threadsafe(invoke)
-            return result.result()
-        return forwarded
-
     async def job_work(method, *args, **kwargs):
-        from ..services.task_queue import create_background_task
+        return await run_blocking(call, getattr(job_worker(jobs), method), *args, **kwargs)
 
-        worker = copy.copy(jobs)
-        loop = asyncio.get_running_loop()
-        worker.enqueue = on_loop(loop, jobs.enqueue)
-        worker.delivery_schedule = on_loop(loop, create_background_task)
-        return await run_blocking(call, getattr(worker, method), *args, **kwargs)
+    @router.post("/projects/{project_id}/excerpt")
+    def create_excerpt(project_id: str, body: Excerpt):
+        from .retakes import excerpt
+
+        return call(excerpt, store, project_id, body.revision, body.ids, body.name)
 
     @router.get("/projects")
     def projects():
@@ -185,13 +183,11 @@ def make_router(store, jobs=None):
 
     @router.post("/projects/{project_id}/generation-jobs", status_code=202)
     async def generate(project_id: str, body: Generate):
-        return {
-            "jobs": await job_work(
-                "submit", project_id, body.idempotency_key, body.passage_ids, body.count, body.adopt,
-                commercial_only=body.commercial_only,
-                phrase_text=body.phrase_text,
-            )
-        }
+        return {"jobs": await job_work("submit", project_id, **body.submission())}
+
+    @router.post("/projects/{project_id}/production-queue/{action}")
+    async def queue(project_id: str, action: Literal["pause", "resume", "cancel"]):
+        return await job_work("control_queue", project_id, action)
 
     @router.get("/jobs/{job_id}")
     def get_job(job_id: str):

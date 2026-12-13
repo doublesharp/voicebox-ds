@@ -90,9 +90,15 @@ def import_archive(store, archive_path):
 
                     track["voice_key"] = encode(voice(json.loads(track["voice_key"])))
             for clip in value["clips"]:
+                if clip.get("anchor"):
+                    clip["anchor"]["passage_id"] = ref(clip["anchor"]["passage_id"])
                 for key in ("id", "asset_id", "take_id", "passage_id", "track_id"):
                     clip[key] = ref(clip.get(key))
             if "production" in value:
+                if "anchors" in value["production"]:
+                    value["production"]["anchors"] = {
+                        ref(key): phrase for key, phrase in value["production"]["anchors"].items()
+                    }
                 value["production"]["cues"] = {ref(key): note for key, note in value["production"]["cues"].items()}
             if "scene_targets" in value:
                 value["scene_targets"] = {ref(key): target for key, target in value["scene_targets"].items()}

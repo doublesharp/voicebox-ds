@@ -191,6 +191,7 @@ export function Deliver({
         {(revision || request) && (
           <div className="studio-deliver-options">
             {checkpoint.document?.production &&
+              !['podcast', 'newscast'].includes(checkpoint.document.production.kind) &&
               !files.some((file) => file.format === 'wav' && file.kind === 'mix') && (
                 <p className="studio-note">
                   {checkpoint.document.production.kind === 'video'
@@ -433,13 +434,16 @@ export function Deliver({
                 <Download size={14} /> Save a copy
               </StudioButton>
             </div>
-            {file.format === 'wav' && file.kind === 'mix' && checkpoint.document?.production && (
-              <CreatorExport
-                file={file}
-                kind={checkpoint.document.production.kind}
-                name={safeName}
-              />
-            )}
+            {file.format === 'wav' &&
+              file.kind === 'mix' &&
+              checkpoint.document?.production &&
+              !['podcast', 'newscast'].includes(checkpoint.document.production.kind) && (
+                <CreatorExport
+                  file={file}
+                  kind={checkpoint.document.production.kind}
+                  name={safeName}
+                />
+              )}
             {file.measurements && (
               <details>
                 <summary>Measurements</summary>

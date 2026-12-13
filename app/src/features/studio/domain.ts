@@ -219,7 +219,14 @@ export function preflight(document: StudioDocument, project: StudioProject, allo
   return { errors: [...new Set(errors)], warnings: [...new Set(warnings)] };
 }
 export function isJobActive(status: string) {
-  return ['queued', 'processing', 'running', 'cancelling', 'cancel_requested'].includes(status);
+  return [
+    'queued',
+    'scheduled',
+    'processing',
+    'running',
+    'cancelling',
+    'cancel_requested',
+  ].includes(status);
 }
 export function formatTime(seconds: number) {
   if (!Number.isFinite(seconds)) return '0:00.0';

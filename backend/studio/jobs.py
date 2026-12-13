@@ -1,7 +1,10 @@
 """Durable generation requests; the queue retains ownership until inference returns."""
 
+import asyncio
 import copy
 import json
+import time
+from concurrent.futures import Future
 from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
@@ -11,6 +14,35 @@ from .capabilities import freeze_passage, resolve_voice
 from .job_state import enrich_job, phase, start_attempt
 from .pronunciation import passage_pronunciation, validate_rules
 from .storage import Conflict, NotFound, encode, now, uid
+
+
+def on_loop(loop, callback):
+    # Admission owns its worker until enqueue/schedule has completed on-loop.
+    def forwarded(*args):
+        result = Future()
+
+        def invoke():
+            try:
+                result.set_result(callback(*args))
+            except BaseException as error:
+                result.set_exception(error)
+
+        loop.call_soon_threadsafe(invoke)
+        return result.result()
+
+    return forwarded
+
+
+def job_worker(jobs):
+    from ..services.task_queue import create_background_task
+
+    worker = copy.copy(jobs)
+    loop = asyncio.get_running_loop()
+    worker.enqueue = on_loop(loop, jobs.enqueue)
+    if hasattr(jobs, "arm"):
+        worker.arm = on_loop(loop, jobs.arm)
+    worker.delivery_schedule = on_loop(loop, create_background_task)
+    return worker
 
 
 class StudioJobs:
@@ -25,7 +57,9 @@ class StudioJobs:
             enqueue = enqueue_generation
         self.enqueue = enqueue
 
-    def submit(self, project_id, key, passage_ids, count, adopt, commercial_only=False, phrase_text=None):
+    def submit(
+        self, project_id, key, passage_ids, count, adopt, commercial_only=False, phrase_text=None, start_at=None
+    ):
         if (
             not isinstance(key, str)
             or not key.strip()
@@ -48,6 +82,11 @@ class StudioJobs:
         ):
             raise ValueError("A phrase repair requires 1–1000 characters, one passage, one take and adopt=false")
         request = dict(passage_ids=passage_ids, count=count, adopt=adopt)
+        if start_at is not None:
+            if type(start_at) is not int or not 0 < start_at < 4102444800:
+                raise ValueError("Choose a valid start time.")
+            request["start_at"] = start_at
+        delayed = start_at is not None and start_at > time.time()
         # Keep the pre-policy default request identity replay-compatible.
         if commercial_only:
             request["commercial_only"] = True
@@ -78,9 +117,12 @@ class StudioJobs:
                     if offset >= 0 and original_text.count(phrase_text) == 1:
                         from .pronunciation import checked_tags
 
-                        p["pronunciation_tags"] = checked_tags(p, rules, [
-                            dict(t, start=t["start"] - offset) for t in p.get("pronunciation_tags", [])
-                        ], prune=True)
+                        p["pronunciation_tags"] = checked_tags(
+                            p,
+                            rules,
+                            [dict(t, start=t["start"] - offset) for t in p.get("pronunciation_tags", [])],
+                            prune=True,
+                        )
                     else:
                         p.pop("pronunciation_tags", None)
                 spoken, pronunciation_recordings = passage_pronunciation(p, rules)
@@ -103,6 +145,8 @@ class StudioJobs:
                             for rule in rules if rule["replacement"].strip()
                         ],
                     )
+                    if delayed:
+                        frozen["start_at"] = start_at
                     if pronunciation_recordings:
                         frozen["pronunciation_recordings"] = pronunciation_recordings
                     if phrase_text is not None:
@@ -115,7 +159,7 @@ class StudioJobs:
                             job_id,
                             project_id,
                             "generation",
-                            "queued",
+                            "scheduled" if delayed else "queued",
                             ident,
                             None,
                             None,
@@ -129,9 +173,55 @@ class StudioJobs:
             db.execute(
                 "INSERT INTO job_requests VALUES (?,?,?,?)", (project_id, key, encode(request), encode(response))
             )
-        for job_id in scheduled:
-            self.enqueue(job_id, self.run(job_id))
+        if delayed:
+            self.arm(project_id, start_at)
+        else:
+            for job_id in scheduled:
+                self.enqueue(job_id, self.run(job_id))
         return response
+
+    def arm(self, project_id, start_at):
+        from ..services.task_queue import create_background_task
+        from ..utils.async_work import run_blocking
+
+        async def release():
+            # SQLite may be busy saving a project. Keep the main loop responsive.
+            await run_blocking(job_worker(self).control_queue, project_id, "due")
+
+        loop = asyncio.get_running_loop()
+        loop.call_later(max(0, start_at - time.time()), lambda: create_background_task(release()))
+
+    def control_queue(self, project_id, action):
+        if action not in ("pause", "resume", "due", "cancel"):
+            raise ValueError("Choose a queue action.")
+        ready = []
+        with self.store.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            rows = db.execute(
+                "SELECT id,status,request FROM jobs WHERE project_id=? AND kind='generation' AND status IN ('queued','paused','scheduled') ORDER BY created_at,id",
+                (project_id,),
+            ).fetchall()
+            changed = 0
+            for row in rows:
+                status = row["status"]
+                if action == "due" and (
+                    status != "scheduled" or json.loads(row["request"])["start_at"] > time.time() + 0.01
+                ):
+                    continue
+                if action == "resume" and status == "queued":
+                    continue
+                target = {"pause": "paused", "cancel": "cancelled", "resume": "queued", "due": "queued"}[action]
+                if target == status:
+                    continue
+                db.execute("UPDATE jobs SET status=?,updated_at=? WHERE id=?", (target, now(), row["id"]))
+                changed += 1
+                if target == "queued":
+                    ready.append(row["id"])
+        for key in ready:
+            # A paused entry may still be in the serial runner. Only one worker
+            # can claim the queued row under BEGIN IMMEDIATE.
+            self.enqueue(key + "-" + uid(), self.run(key))
+        return {"changed": changed}
 
     def get(self, job_id):
         with self.store.connect() as db:
@@ -148,8 +238,8 @@ class StudioJobs:
             row = db.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
             if not row:
                 raise NotFound("Job not found")
-            if row["status"] in ("queued", "running"):
-                status = "cancelled" if row["status"] == "queued" else "cancelling"
+            if row["status"] in ("queued", "running", "paused", "scheduled"):
+                status = "cancelling" if row["status"] == "running" else "cancelled"
                 db.execute("UPDATE jobs SET status=?,updated_at=? WHERE id=?", (status, now(), job_id))
                 last = db.execute("SELECT MAX(attempt) FROM job_attempts WHERE job_id=?", (job_id,)).fetchone()[0]
                 if last is not None:
@@ -194,6 +284,14 @@ class StudioJobs:
             for item in interrupted:
                 phase(db, item["job_id"], item["attempt"], item["status"])
             queued = db.execute("SELECT id,kind FROM jobs WHERE status='queued' ORDER BY created_at,id").fetchall()
+            later = {
+                (r["project_id"], json.loads(r["request"])["start_at"])
+                for r in db.execute(
+                    "SELECT project_id,request FROM jobs WHERE status='scheduled' AND kind='generation'"
+                )
+            }
+        for project_id, start_at in later:
+            self.arm(project_id, start_at)
         for row in queued:
             if row["kind"] == "generation":
                 self.enqueue(row["id"], self.run(row["id"]))

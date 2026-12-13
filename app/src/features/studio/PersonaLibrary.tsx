@@ -22,6 +22,7 @@ import { CharacterDirector } from './CharacterDirector';
 import type { StudioClient, StudioProfile } from './client';
 import { PersonaAudition } from './PersonaAudition';
 import { PersonaEditor } from './PersonaEditor';
+import { PersonaVersions } from './PersonaVersions';
 import { GuidePlayback } from './PronunciationRecording';
 import { newReading, type Persona, type PersonaDraft, type Reading } from './personas';
 import { errorMessage } from './session';
@@ -271,6 +272,21 @@ function Library({
     setDeleting(false);
     panel.current?.closest('.persona-library')?.scrollTo?.(0, 0);
   };
+  const versions = (
+    <PersonaVersions
+      key={`${persona?.id}:${persona?.revision}`}
+      actor={persona}
+      client={client}
+      busy={busy}
+      run={run}
+      update={(value) => {
+        setItems((old) => [value, ...(old ?? []).filter((a) => a.id !== value.id)]);
+        setSelected(value.id);
+        chooseReading();
+        setTab('Performance');
+      }}
+    />
+  );
   const fresh = () =>
     edit({ name: '', description: '', revision: 0, words: [], readings: [newReading(0)] });
   const errorNotice = error && (
@@ -368,6 +384,8 @@ function Library({
             <Plus />
             Create persona
           </Button>
+          {versions}
+          {errorNotice}
         </div>
       ) : (
         <>
@@ -579,6 +597,7 @@ function Library({
               </>
             )}
           </div>
+          {tab === 'Performance' && versions}
           {currentId === persona.id && currentRevision !== persona.revision && (
             <p className="persona-notice">
               Your passage uses version {currentRevision}. Choosing a performance applies version{' '}

@@ -124,7 +124,8 @@ def _validate_document(doc, assets, takes):
     from .pronunciation import checked_tags, validate_rules
 
     validate_production(doc)
-    for rule in validate_rules(doc.get("pronunciation_rules", [])):
+    rules = validate_rules(doc.get("pronunciation_rules", []))
+    for rule in rules:
         recording = rule.get("recording_asset_id")
         if recording is not None and recording not in assets:
             raise ValueError("A pronunciation recording is not in this project")
@@ -146,10 +147,10 @@ def _validate_document(doc, assets, takes):
     if not isinstance(doc.get("language"), str) or not doc["language"]:
         raise ValueError("invalid project language")
     for passage in passages.values():
-        checked_tags(passage, doc.get("pronunciation_rules", []), passage.get("pronunciation_tags", []))
         _validate_generation(passage, assets)
         if not isinstance(passage.get("text"), str) or not isinstance(passage.get("language"), str):
             raise ValueError("invalid passage text or language")
+        checked_tags(passage, rules, passage.get("pronunciation_tags", []))
         if type(passage.get("locked")) is not bool:
             raise ValueError("invalid passage lock")
         for key in ("input_revision", "selection_token"):

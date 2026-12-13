@@ -78,13 +78,23 @@ export function previewPronunciation(
         Number(a.profile_id === null) - Number(b.profile_id === null),
     );
   const contexts = new Map(applicable.filter((r) => r.context).map((r) => [r.id, r]));
-  const defaults = applicable.filter((r) => !r.context);
+  const byInitial = new Map<string, PronunciationRule[]>();
+  for (const rule of applicable) {
+    if (rule.context) continue;
+    const initial = [...rule.source][0].toLowerCase();
+    const matches = byInitial.get(initial) ?? [];
+    matches.push(rule);
+    byInitial.set(initial, matches);
+  }
   const tagged = new Map(
     tags.filter((t) => contexts.has(t.rule_id)).map((t) => [t.start, contexts.get(t.rule_id)]),
   );
+  const starts = [...tagged.keys()].sort((a, b) => a - b);
+  let next = 0;
   const input = [...text];
   const output: string[] = [];
   const recordings = new Set<string>();
+  const covered: Array<{ start: number; end: number }> = [];
   const substitutions: Array<{
     rule_id: string;
     source: string;
@@ -96,14 +106,12 @@ export function previewPronunciation(
   let index = 0;
   while (index < input.length) {
     const selected = tagged.get(index);
+    while (next < starts.length && starts[next] <= index) next++;
+    const boundary = starts[next] ?? input.length;
+    const defaults = byInitial.get(input[index].toLowerCase()) ?? [];
     const match = (selected ? [selected, ...defaults] : defaults).find((rule) => {
       const end = index + [...rule.source].length;
-      if (
-        end > input.length ||
-        (rule !== selected &&
-          tags.some((t) => t.start > index && t.start < end && tagged.has(t.start)))
-      )
-        return false;
+      if (end > boundary) return false;
       const actual = input.slice(index, end).join('');
       return (
         (rule.case_sensitive
@@ -116,6 +124,7 @@ export function previewPronunciation(
     if (match) {
       const end = index + [...match.source].length;
       const source = input.slice(index, end).join('');
+      covered.push({ start: index, end });
       output.push(match.replacement.trim() ? match.replacement : source);
       if (useRecordings && match.recording_asset_id) recordings.add(match.id);
       if (match.replacement.trim()) {
@@ -133,7 +142,7 @@ export function previewPronunciation(
       index++;
     }
   }
-  return { text: output.join(''), substitutions, recordings };
+  return { text: output.join(''), substitutions, recordings, covered };
 }
 
 export interface PronunciationPackEntry {
