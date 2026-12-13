@@ -194,9 +194,9 @@ export function Deliver({
               !['podcast', 'newscast'].includes(checkpoint.document.production.kind) &&
               !files.some((file) => file.format === 'wav' && file.kind === 'mix') && (
                 <p className="studio-note">
-                  {checkpoint.document.production.kind === 'video'
-                    ? 'Render a stereo WAV mix to pair visuals with the narration and export an MP4.'
-                    : 'Render a stereo WAV mix to export an M4B with chapter titles.'}
+                  {checkpoint.document.production.kind === 'audiobook'
+                    ? 'Render a stereo WAV mix to export an M4B with chapter titles.'
+                    : 'Render a stereo WAV mix to pair visuals with the narration and export an MP4.'}
                 </p>
               )}
             <div className="studio-field-grid">
