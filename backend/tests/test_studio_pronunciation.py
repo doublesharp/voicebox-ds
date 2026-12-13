@@ -402,3 +402,21 @@ def test_tag_edit_preserves_only_unambiguous_mentions(before, after, expected):
     refresh_tags(passage, rules, before)
     assert passage_pronunciation(passage, rules)[0] == expected
     assert passage["text"] == after
+
+
+def test_explicit_tag_stops_a_longer_alias_from_skipping_the_word():
+    from backend.studio.pronunciation import passage_pronunciation
+
+    rules = [
+        rule("from Mira", "from Myra"),
+        rule("Mira", "Meera", id="city", context="Town"),
+        rule("Mira", "Myra", id="guest", context="Presenter"),
+    ]
+    p = {
+        "text": "🎤 Mira reports from Mira",
+        "pronunciation_tags": [
+            {"rule_id": "guest", "start": 2},
+            {"rule_id": "city", "start": 20},
+        ],
+    }
+    assert passage_pronunciation(p, rules)[0] == "🎤 Myra reports from Meera"

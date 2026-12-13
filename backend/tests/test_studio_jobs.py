@@ -246,3 +246,51 @@ async def test_startup_dispatches_queued_render_to_delivery(tmp_path, monkeypatc
     assert len(pending) == 1
     await pending.pop()
     assert jobs.get(job["id"])["status"] == "completed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("superseded", [False, True])
+async def test_pause_resume_duplicate_callbacks_claim_once(tmp_path, superseded):
+    """Exercise the Generation.tla dispatch guard and token-only edit with real SQLite."""
+    store = StudioStore(tmp_path)
+    project = store.create_project("Broadcast", script="Mira reports.")
+    pid = project["id"]
+    passage = project["document"]["passages"][0]["id"]
+    callbacks = []
+    attempts = []
+    started = asyncio.Event()
+    finish = asyncio.Event()
+
+    async def synth(request):
+        attempts.append(request["creation_attempt"])
+        started.set()
+        await finish.wait()
+        return np.zeros(100, dtype="float32"), 1000
+
+    jobs = StudioJobs(
+        store,
+        synth=synth,
+        capability_resolver=fixture_capabilities,
+        enqueue=lambda ident, coro: callbacks.append(coro),
+    )
+    job = jobs.submit(pid, "broadcast", [passage], 1, True)[0]
+    assert jobs.control_queue(pid, "pause") == {"changed": 1}
+    assert jobs.control_queue(pid, "due") == {"changed": 0}
+    assert jobs.control_queue(pid, "resume") == {"changed": 1}
+    assert len(callbacks) == 2
+    tasks = [asyncio.create_task(coro) for coro in callbacks]
+    try:
+        await asyncio.wait_for(started.wait(), 5)
+        if superseded:
+            for revision, locked in enumerate((True, False)):
+                store.command(pid, str(revision), revision, "set_lock", {"passage_id": passage, "locked": locked})
+    finally:
+        finish.set()
+        await asyncio.wait_for(asyncio.gather(*tasks), 5)
+    saved = store.get_project(pid)
+    assert attempts == [1]
+    assert jobs.get(job["id"])["status"] == "completed"
+    assert len(saved["takes"]) == 1
+    current = saved["document"]["passages"][0]
+    assert current["input_revision"] == 0
+    assert current["selected_take_id"] == (None if superseded else saved["takes"][0]["id"])
