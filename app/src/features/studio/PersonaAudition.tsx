@@ -7,6 +7,7 @@ import type { Persona, Reading } from './personas';
 import { errorMessage } from './session';
 import { Field } from './ui';
 
+const clipKey = (reading: Reading) => JSON.stringify([reading.id, reading.speed]);
 type Result = Awaited<ReturnType<StudioClient['auditionPersona']>>;
 export function PersonaAudition({
   client,
@@ -53,7 +54,7 @@ export function PersonaAudition({
           job.signal,
         );
         if (job.signal.aborted) return;
-        setResults((old) => ({ ...old, [item.id]: result }));
+        setResults((old) => ({ ...old, [clipKey(item)]: result }));
       }
     } catch (reason) {
       if (!job.signal.aborted) setError(errorMessage(reason));
@@ -82,7 +83,7 @@ export function PersonaAudition({
         <Field label="Compare with">
           <select disabled={!!active} value={b.id} onChange={(e) => setOther(e.target.value)}>
             {persona.readings
-              .filter((r) => r !== reading)
+              .filter((r) => r.id !== reading.id)
               .map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.label}
@@ -108,7 +109,7 @@ export function PersonaAudition({
       )}
       <div className={b ? 'persona-pair' : 'persona-words'}>
         {pair.map((item, i) => {
-          const result = results[item.id];
+          const result = results[clipKey(item)];
           return (
             <div key={item.id} className="persona-sheet">
               <strong>
@@ -149,7 +150,7 @@ export function PersonaAudition({
           );
         })}
       </div>
-      {results[reading.id] && (
+      {results[clipKey(reading)] && (
         <small>
           Voice match compares each generated clip with its original recording. Closer to 1 means
           more similar vocal features. Listen for delivery and clarity too.

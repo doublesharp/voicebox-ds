@@ -1,5 +1,5 @@
 import { AudioLines, Check, Drama, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -9,12 +9,22 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
+import { MemoryPanel } from './ActorMemory';
+import {
+  clearPersonaMemory,
+  type Preference,
+  preferredDelivery,
+  selectedDeliveries,
+  useActorMemory,
+} from './actor-memory';
 import type { StudioClient, StudioProfile } from './client';
 import { PersonaAudition } from './PersonaAudition';
 import { PersonaEditor } from './PersonaEditor';
 import { GuidePlayback } from './PronunciationRecording';
 import { newReading, type Persona, type PersonaDraft, type Reading } from './personas';
 import { errorMessage } from './session';
+import type { StudioProject } from './types';
+import { Field } from './ui';
 import './studio.css';
 import './personas.css';
 
@@ -23,6 +33,8 @@ interface Props {
   profiles: Pick<StudioProfile, 'id' | 'name' | 'voice_type'>[];
   initialWord?: string;
   script?: string;
+  project?: StudioProject;
+  currentSpeed?: number;
   language?: string;
   currentId?: string | null;
   currentRevision?: number;
@@ -128,6 +140,8 @@ export function PersonaLibrary(props: Props) {
 
 function Library({
   hidden,
+  project,
+  currentSpeed,
   script,
   language,
   initialWord,
@@ -160,6 +174,12 @@ function Library({
   const [items, setItems] = useState<Persona[]>();
   const [selected, setSelected] = useState(currentId);
   const [readingId, setReadingId] = useState(currentReading);
+  const [pace, setPace] = useState<number | undefined>(currentSpeed);
+  const chooseReading = (id?: string, speed?: number) => {
+    setReadingId(id);
+    setPace(speed);
+  };
+  const pick = (preference: Preference) => chooseReading(preference.reading, preference.speed);
   const [draft, setDraft] = useState<PersonaDraft>();
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -167,7 +187,22 @@ function Library({
   const active = useRef(false);
   const panel = useRef<HTMLDivElement>(null);
   const persona = items?.find((item) => item.id === selected) ?? items?.[0];
-  const reading = persona?.readings.find((r) => r.id === readingId) ?? persona?.readings[0];
+  const memory = useActorMemory(client.baseUrl, persona?.id, project?.id);
+  const groups = useMemo(
+    () => (project && persona ? selectedDeliveries(project, persona) : []),
+    [project, persona],
+  );
+  const preferred = persona && preferredDelivery(persona, memory, project?.id);
+  const pinned = persona?.readings.find((r) => r.id === readingId);
+  const source =
+    pinned ?? persona?.readings.find((r) => r.id === preferred?.reading) ?? persona?.readings[0];
+  const speed = pinned ? pace : preferred?.speed;
+  const reading = source && { ...source, speed: speed ?? source.speed };
+  const suggested =
+    groups[0] &&
+    groups[0].count >= 2 &&
+    groups[0].key !== memory.dismissed.current &&
+    (preferred?.reading !== groups[0].pref.reading || preferred?.speed !== groups[0].pref.speed);
   const applied = persona && reading && matchesSelection?.(persona, reading);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Retry starts a fresh request even on the same server.
   useEffect(() => {
@@ -287,7 +322,7 @@ function Library({
                 return;
               }
               setSelected(saved.id);
-              setReadingId(undefined);
+              chooseReading();
               edit();
             })
           }
@@ -333,7 +368,7 @@ function Library({
                 value={persona.id}
                 onChange={(e) => {
                   setSelected(e.target.value);
-                  setReadingId(undefined);
+                  chooseReading();
                   setDeleting(false);
                   setError('');
                 }}
@@ -368,7 +403,7 @@ function Library({
               </Button>
             </div>
             <div className="persona-tabs">
-              {['Performance', 'Audition'].map((label) => (
+              {['Performance', 'Audition', 'Memory'].map((label) => (
                 <button
                   key={label}
                   type="button"
@@ -377,6 +412,7 @@ function Library({
                   onClick={() => setTab(label)}
                 >
                   {label}
+                  {label === 'Memory' && suggested ? ' •' : ''}
                 </button>
               ))}
             </div>
@@ -403,16 +439,53 @@ function Library({
                   key={item.id}
                   disabled={busy}
                   type="button"
-                  aria-pressed={item === reading}
-                  onClick={() => setReadingId(item.id)}
+                  aria-pressed={item === source}
+                  onClick={() => chooseReading(item.id)}
                 >
-                  {item === reading ? <Check size={16} /> : <AudioLines size={16} />}
+                  {item === source ? <Check size={16} /> : <AudioLines size={16} />}
                   <span>{item.label}</span>
                   {i === 0 && <small>Default</small>}
                 </button>
               ))}
             </fieldset>
-            {tab === 'Audition' ? (
+            {preferred && tab === 'Performance' && (
+              <div className="persona-actions">
+                <small>
+                  Remembered · {persona.readings.find((r) => r.id === preferred.reading)?.label} ·{' '}
+                  {preferred.speed.toFixed(2)}×
+                </small>
+                {(preferred.reading !== reading.id || preferred.speed !== reading.speed) && (
+                  <Button size="sm" variant="outline" onClick={() => pick(preferred)}>
+                    Use memory
+                  </Button>
+                )}
+              </div>
+            )}
+            {tab !== 'Performance' && (
+              <Field label={`Pace · ${reading.speed.toFixed(2)}×`}>
+                <input
+                  aria-label="Performance pace"
+                  type="range"
+                  min="0.5"
+                  max="2"
+                  step="0.05"
+                  value={reading.speed}
+                  onChange={(e) => chooseReading(reading.id, e.currentTarget.valueAsNumber)}
+                />
+              </Field>
+            )}
+            {tab === 'Memory' ? (
+              <MemoryPanel
+                key={persona.id}
+                memory={memory}
+                actor={persona}
+                project={project}
+                reading={reading}
+                client={client}
+                onPick={pick}
+                groups={groups}
+              />
+            ) : tab === 'Audition' ? (
               <PersonaAudition
                 key={persona.id + persona.revision}
                 client={client}
@@ -420,7 +493,7 @@ function Library({
                 reading={reading}
                 script={script}
                 language={language}
-                onSelect={setReadingId}
+                onSelect={chooseReading}
               />
             ) : (
               <>
@@ -465,9 +538,10 @@ function Library({
                   onClick={() =>
                     void run(async () => {
                       await client.deletePersona(persona);
+                      clearPersonaMemory(client.baseUrl, persona.id);
                       setItems(items.filter((item) => item.id !== persona.id));
                       setSelected(null);
-                      setReadingId(undefined);
+                      chooseReading();
                       setDeleting(false);
                     })
                   }

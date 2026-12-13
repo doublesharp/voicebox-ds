@@ -239,3 +239,22 @@
     font-size: 13px;
   }
 }
+.studio-memory {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.studio-memory small {
+  font-size: 12px;
+  color: hsl(var(--muted-foreground));
+}
+.studio-memory .studio-action-row {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.studio-memory button.ui-button {
+  white-space: normal;
+  height: auto;
+  min-height: 32px;
+  font-size: 12px;
+}

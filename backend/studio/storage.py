@@ -524,7 +524,12 @@ class StudioStore:
             if kind == "assign_persona":
                 from .personas import cast
 
+                speed = payload.get("speed")
+                if "speed" in payload and (not _finite(speed) or not 0.5 <= speed <= 2):
+                    raise ValueError("Persona speed must be between 0.5 and 2.")
                 voice_snapshot = cast(self, db, project_id, payload, published, voice_snapshot)
+                if speed is not None:
+                    voice_snapshot["persona"]["speed"] = speed
             for ident in payload["passage_ids"]:
                 p = find(passages, ident)
                 prior = (p.get("voice_snapshot") or {}).get("persona")

@@ -3,10 +3,12 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { Remember } from './ActorMemory';
 import {
   hasMissingRegenerationReferences,
   RegenerationReferenceNotice,
 } from './ArchiveScopeControls';
+import { memoryKey, useMemory, validDefaults } from './actor-memory';
 import { useStudio } from './context';
 import { engineForPassage } from './domain';
 import { PersonaLibrary } from './PersonaLibrary';
@@ -28,9 +30,10 @@ export function Director({
 }) {
   const studio = useStudio();
   const { project, session, save, selectedPassageId, profiles, engines, client } = studio;
-  const [count, setCount] = useState<1 | 2 | 3>(1);
-  const [adoptPreference, setAdopt] = useState<boolean | null>(null);
-  const [commercialOnly, setCommercialOnly] = useState(false);
+  const defaults = useMemory(memoryKey(client.baseUrl, 'generation'), validDefaults);
+  const [count, setCount] = useState<1 | 2 | 3>(defaults.current?.count ?? 1);
+  const [adoptPreference, setAdopt] = useState<boolean | null>(defaults.current?.adopt ?? null);
+  const [commercialOnly, setCommercialOnly] = useState(defaults.current?.commercialOnly ?? false);
   const { request, rejected, discardRejected, error: submissionError, submit } = submission;
   const commercialFilter = request ? request.commercial_only === true : commercialOnly;
   const eligibleEngines = commercialFilter
@@ -140,6 +143,8 @@ export function Director({
       key={client.baseUrl}
       client={client}
       profiles={profiles}
+      project={project}
+      currentSpeed={direction.speed}
       script={currentText}
       language={passage.language}
       currentId={pinned ? passage.profile_id : null}
@@ -179,6 +184,7 @@ export function Director({
             profile_id: persona.id,
             revision: persona.revision,
             reading_id: reading.id,
+            speed: reading.speed,
             model_size: variant.model_size,
           }))
         )
@@ -529,6 +535,22 @@ export function Director({
           />{' '}
           Generate and use when intent still matches
         </label>
+        <Remember
+          entry={defaults}
+          choice={{ count, adopt: adoptPreference, commercialOnly }}
+          label="Remember generation settings"
+          describe={(v) =>
+            [
+              v.count === 1 ? '1 take' : `${v.count} takes`,
+              v.commercialOnly ? 'commercial only' : 'all models',
+              v.adopt === null
+                ? 'automatic selection'
+                : v.adopt
+                  ? 'use new takes'
+                  : 'keep current takes',
+            ].join(' · ')
+          }
+        />
         <details className="studio-advanced">
           <summary>Chunk, pacing, and transition settings</summary>
           <NumberField

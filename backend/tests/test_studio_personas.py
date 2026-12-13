@@ -225,3 +225,20 @@ def test_audition_uses_common_script_and_disposes_references(library, monkeypatc
     assert not store.list_projects()
     assert client.post(url, json={**body, "text": "x" * 301}).status_code == 422
     assert client.post(url, json={**body, "revision": 2}).status_code == 409
+
+
+def test_preference_and_directed_speed_are_pinned_to_that_cast(library):
+    store, client = library
+    persona = save(client, draft(), [audio(), audio(400)]).json()
+    project = store.create_project("Book", script="My line.")
+    passage = project["document"]["passages"][0]
+    payload = dict(profile_id=persona["id"], reading_id=persona["readings"][0]["id"],
+                   revision=1, passage_ids=[passage["id"]])
+    for speed in (0.49, 2.01, True, None):
+        with pytest.raises(ValueError, match="speed"):
+            store.command(project["id"], "cast", project["revision"], "assign_persona", {**payload, "speed": speed})
+    result = store.command(project["id"], "cast", project["revision"], "assign_persona", {**payload, "speed": 1.2})
+    assert result["document"]["passages"][0]["direction"]["speed"] == 1.2
+    assert client.get(URL).json()["items"][0]["readings"][0]["speed"] == 0.9
+    restored = store.command(project["id"], "undo", result["revision"], "undo", {})
+    assert restored["document"]["passages"][0]["voice_snapshot"] is None

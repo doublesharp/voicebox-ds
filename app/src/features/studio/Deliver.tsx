@@ -8,11 +8,13 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { usePlatform } from '@/platform/PlatformContext';
+import { Remember } from './ActorMemory';
 import {
   ArchiveScopeControls,
   archiveScopeQuery,
   completeArchiveScope,
 } from './ArchiveScopeControls';
+import { memoryKey, useMemory, validExport } from './actor-memory';
 import { CreatorExport } from './CreatorExport';
 import { useStudio } from './context';
 import { isJobActive, preflight, staleRecordings } from './domain';
@@ -38,8 +40,11 @@ export function Deliver({
   const platform = usePlatform();
   const { project, client, session, revisionId, setRevisionId } = studio;
   const [kind, setKind] = useState<'mix' | 'stems'>('mix');
-  const [format, setFormat] = useState<'wav' | 'mp3'>('wav');
-  const [processing, setProcessing] = useState<'dry' | 'processed'>('processed');
+  const defaults = useMemory(memoryKey(client.baseUrl, 'export'), validExport);
+  const [format, setFormat] = useState<'wav' | 'mp3'>(defaults.current?.format ?? 'wav');
+  const [processing, setProcessing] = useState<'dry' | 'processed'>(
+    defaults.current?.processing ?? 'processed',
+  );
   const [publication, setPublication] = useState('');
   const [archiveScope, setArchiveScope] = useState(completeArchiveScope);
   const {
@@ -225,6 +230,12 @@ export function Deliver({
                 <option value="processed">Processed</option>
               </select>
             </Field>
+            <Remember
+              entry={defaults}
+              choice={{ format, processing }}
+              label="Remember export settings"
+              describe={(v) => [v.format.toUpperCase(), v.processing].join(' · ')}
+            />
             <details>
               <summary>About processing</summary>
               <p className="studio-note">

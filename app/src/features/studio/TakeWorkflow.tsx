@@ -2,6 +2,8 @@ import { Check, Headphones } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { Remember } from './ActorMemory';
+import { memoryKey, useMemory } from './actor-memory';
 import { useStudio } from './context';
 import { formatTime, takeChange } from './domain';
 import { PhraseRepairPanel } from './PhraseRepairPanel';
@@ -82,7 +84,11 @@ export function TakeWorkflow({
   const studio = useStudio();
   const { project, client, playback, session } = studio;
   const takes = project.takes.filter((take) => take.passage_id === passage.id);
-  const [replaceClips, setReplaceClips] = useState(false);
+  const editMode = useMemory(
+    memoryKey(client.baseUrl, 'timeline'),
+    (v): v is boolean => typeof v === 'boolean',
+  );
+  const [replaceClips, setReplaceClips] = useState(editMode.current ?? false);
   const [replacement, setReplacement] = useState<string | null>(null);
   const [a, setA] = useState('');
   const [b, setB] = useState('');
@@ -160,6 +166,14 @@ export function TakeWorkflow({
           />{' '}
           Replace linked timeline clips when choosing
         </label>
+      )}
+      {takes.length > 0 && (replaceClips || editMode.current !== undefined) && (
+        <Remember
+          entry={editMode}
+          choice={replaceClips}
+          label="Remember timeline choice"
+          describe={(v) => (v ? 'Replace linked clips' : 'Keep linked clips')}
+        />
       )}
       {!takes.length && <p className="studio-note">No takes yet.</p>}
       {takes.length >= 2 && (
