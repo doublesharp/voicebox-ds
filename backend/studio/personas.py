@@ -47,7 +47,15 @@ class FrozenPersona(_Fields):
     words: list[FrozenWord] = Field(max_length=32)
 
 
+class Character(_Fields):
+    personality: str = Field(default="", max_length=300)
+    style: str = Field(default="", max_length=300)
+    cadence: str = Field(default="", max_length=300)
+    range: str = Field(default="", max_length=300)
+
+
 class Persona(_Fields):
+    character: Character | None = None
     id: str | None = Field(default=None, min_length=1, max_length=64)
     revision: int = Field(ge=0, le=2**31)
     name: str = Field(min_length=1, max_length=80)
@@ -199,6 +207,7 @@ def cast(store, db, project_id, payload, published, variant):
     ident = payload.get("profile_id")
     if not isinstance(ident, str):
         raise ValueError("Choose a persona.")
+
     def copy_recording(key):
         asset_id = uid()
         with TemporaryDirectory(dir=store.root) as temp:
@@ -210,7 +219,9 @@ def cast(store, db, project_id, payload, published, variant):
 
     # Reject only this selection, without putting the project journal in conflict.
     try:
-        return resolve_performance(db, ident, payload.get("revision"), payload.get("reading_id"), variant, copy_recording)
+        return resolve_performance(
+            db, ident, payload.get("revision"), payload.get("reading_id"), variant, copy_recording
+        )
     except (NotFound, Conflict) as exc:
         raise ValueError(str(exc)) from exc
 
@@ -218,7 +229,16 @@ def cast(store, db, project_id, payload, published, variant):
 def make_persona_router(store, call):
     router = APIRouter(prefix="/personas")
 
+    from .character_direction import Brief, direct
     from .persona_audition import Audition, audition
+
+    @router.post("/{ident}/direction")
+    async def direction(ident: str, body: Brief):
+        try:
+            return await direct(store, ident, body)
+        except (Conflict, NotFound, ValueError) as exc:
+            status = 409 if isinstance(exc, Conflict) else 404 if isinstance(exc, NotFound) else 422
+            raise HTTPException(status, detail=str(exc)) from exc
 
     @router.post("/{ident}/audition")
     async def listen(ident: str, body: Audition, response: Response):
@@ -235,8 +255,11 @@ def make_persona_router(store, call):
             return {"items": [json.loads(row[0]) for row in db.execute("SELECT body FROM personas ORDER BY name_key")]}
 
     @router.post("")
-    def save(manifest: str = Form(...), files: list[UploadFile] | None = File(None),
-             guides: list[UploadFile] | None = File(None)):
+    def save(
+        manifest: str = Form(...),
+        files: list[UploadFile] | None = File(None),
+        guides: list[UploadFile] | None = File(None),
+    ):
         return call(save_persona, store, manifest, files or [], guides or [])
 
     @router.get("/{ident}/readings/{reading}")

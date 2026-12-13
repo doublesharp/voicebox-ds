@@ -56,8 +56,13 @@ class _References:
         if len(spoken) > 500:
             raise ValueError("Choose a shorter line for this audition.")
         caps, direction = freeze_passage({**line, "text": spoken}, resolve_voice)
-        return dict(passage=line, capabilities=caps, effective_direction=direction,
-                    spoken_text=spoken, pronunciation_recordings=guides)
+        return dict(
+            passage=line,
+            capabilities=caps,
+            effective_direction=direction,
+            spoken_text=spoken,
+            pronunciation_recordings=guides,
+        )
 
 
 def cosine(a, b):
@@ -85,9 +90,11 @@ async def _similarity(ref, audio, rate):
             def vector(wave):
                 return np.array(model.extract_speaker_embedding(mx.array(wave)))
         else:
+
             def vector(wave):
                 item = model.create_voice_clone_prompt(ref_audio=(wave, 24000), x_vector_only_mode=True)[0]
                 return item.ref_spk_embedding.detach().float().cpu().numpy()
+
         return cosine(vector(original), vector(generated))
 
     if hasattr(model, "extract_speaker_embedding"):
@@ -112,5 +119,9 @@ async def audition(store, ident, body):
             similarity = None
         output = io.BytesIO()
         sf.write(output, audio, rate, format="WAV", subtype="PCM_16")
-        return dict(wav=base64.b64encode(output.getvalue()).decode("ascii"), similarity=similarity,
-                    spoken_text=request["spoken_text"], duration=len(audio) / rate)
+        return dict(
+            wav=base64.b64encode(output.getvalue()).decode("ascii"),
+            similarity=similarity,
+            spoken_text=request["spoken_text"],
+            duration=len(audio) / rate,
+        )

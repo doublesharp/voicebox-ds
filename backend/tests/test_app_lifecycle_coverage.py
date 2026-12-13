@@ -24,8 +24,7 @@ def application(monkeypatch):
         events.append('mcp-stop')
 
     mcp_app = FastAPI(lifespan=mcp_lifespan)
-    fake_mcp = SimpleNamespace(http_app=lambda **_kwargs: mcp_app)
-    monkeypatch.setattr(mcp_server, 'build_mcp_server', lambda: fake_mcp)
+    monkeypatch.setattr(mcp_server.FastMCP, 'http_app', lambda self, **_kwargs: mcp_app)
     application = app_module.create_app()
     application.state.studio_runtime = SimpleNamespace(
         initialize=lambda: events.append('studio-start'),
@@ -177,8 +176,7 @@ async def test_mcp_startup_failure_still_shuts_down_voicebox(monkeypatch):
     async def broken_mcp(_app):
         raise RuntimeError('MCP startup failed')
         yield
-    fake_mcp = SimpleNamespace(http_app=lambda **_kwargs: FastAPI(lifespan=broken_mcp))
-    monkeypatch.setattr(mcp_server, 'build_mcp_server', lambda: fake_mcp)
+    monkeypatch.setattr(mcp_server.FastMCP, 'http_app', lambda self, **_kwargs: FastAPI(lifespan=broken_mcp))
     app = app_module.create_app()
     app.state.studio_runtime = SimpleNamespace(
         initialize=lambda: None,

@@ -5,6 +5,7 @@ import {
   memoryKey,
   parseMemory,
   preferredDelivery,
+  recurringCorrections,
   selectedDeliveries,
   useMemory,
   validPreference,
@@ -114,4 +115,26 @@ test('memory is explicit, restorable, removable and isolated by server', () => {
     act(() => renderer?.unmount());
     Object.assign(globalThis, { window: originalWindow, localStorage: originalStorage });
   }
+});
+
+test('only repeated whole-word corrections for this actor can be promoted', () => {
+  const rule = {
+    source: 'Mira',
+    replacement: 'Myra',
+    profile_id: actor.id,
+    whole_word: true,
+    case_sensitive: false,
+  };
+  const project = {
+    document: {
+      passages: ['Mira.', 'MIRANDA', 'Mira?'].map((text) => ({ profile_id: actor.id, text })),
+      pronunciation_rules: [rule, { ...rule, profile_id: 'other' }],
+    },
+  } as unknown as StudioProject;
+  expect(recurringCorrections(project, { ...actor, words: [] })).toEqual([rule]);
+  expect(
+    recurringCorrections(project, { ...actor, words: [{ source: 'MIRA', replacement: 'Myra' }] }),
+  ).toEqual([]);
+  project.document.passages.pop();
+  expect(recurringCorrections(project, { ...actor, words: [] })).toEqual([]);
 });

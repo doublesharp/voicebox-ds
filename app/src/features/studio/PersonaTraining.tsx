@@ -70,6 +70,13 @@ export function TrainingCheck({
         }) as Record<string, string>
       )[code] ?? suggestion,
   );
+  if (report.duration_seconds < 2 || report.duration_seconds > 30)
+    return (
+      <p className="studio-error" role="alert">
+        Replace this {report.duration_seconds.toFixed(1)} s recording with a clip between 2 and 30
+        seconds.
+      </p>
+    );
   if (difference !== undefined && Math.abs(difference) >= 6)
     issues.push(
       `This reading is ${Math.abs(difference).toFixed(1)} dB ${difference > 0 ? 'louder' : 'quieter'} than the default. Check your mic distance.`,

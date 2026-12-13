@@ -258,3 +258,36 @@
   min-height: 32px;
   font-size: 12px;
 }
+
+.persona-tabs button {
+  position: relative;
+  min-height: 38px;
+}
+.persona-dot {
+  position: absolute;
+  top: 5px;
+  right: 1px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: hsl(var(--primary));
+}
+.persona-pair .persona-sheet {
+  align-content: start;
+  gap: 8px;
+}
+@media (max-width: 380px) {
+  .persona-tabs {
+    justify-content: space-between;
+    gap: 0;
+  }
+  .persona-tabs button {
+    padding-inline: 4px;
+  }
+  .persona-select {
+    flex-basis: 124px;
+  }
+  .persona-sheet > .persona-actions > .persona-name {
+    flex-basis: 110px;
+  }
+}

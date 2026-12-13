@@ -57,6 +57,7 @@ export function MemoryPanel({
   client,
   onPick,
   groups,
+  setDirty,
 }: {
   memory: ActorMemory;
   actor: Persona;
@@ -65,8 +66,14 @@ export function MemoryPanel({
   client: StudioClient;
   onPick: (value: Preference) => void;
   groups: ReturnType<typeof selectedDeliveries>;
+  setDirty: (dirty: boolean) => void;
 }) {
-  const [note, setNote] = useState(memory.notes.current ?? '');
+  const [draft, setDraft] = useState<string>();
+  const note = draft ?? memory.notes.current ?? '';
+  const finish = () => {
+    setDraft(undefined);
+    setDirty(false);
+  };
   const best = groups[0];
   const choice = groups.find((x) => x.pref.reading === reading.id && x.pref.speed === reading.speed)
     ?.pref ?? { reading: reading.id, speed: reading.speed };
@@ -159,7 +166,10 @@ export function MemoryPanel({
               value={note}
               maxLength={1200}
               placeholder="Mara speaks softly to her brother. Keep the harbor scenes unhurried."
-              onChange={(e) => setNote(e.target.value)}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                setDirty(e.target.value !== (memory.notes.current ?? ''));
+              }}
             />
           </Field>
           <div className="persona-actions">
@@ -167,17 +177,22 @@ export function MemoryPanel({
               size="sm"
               disabled={!note.trim() || note.trim() === memory.notes.current}
               onClick={() => {
-                if (memory.notes.save(note.trim())) setNote(note.trim());
+                if (memory.notes.save(note.trim())) finish();
               }}
             >
               Save notes
             </Button>
+            {draft !== undefined && (
+              <Button variant="ghost" size="sm" onClick={finish}>
+                Discard draft
+              </Button>
+            )}
             {memory.notes.previous && (
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => {
-                  if (memory.notes.revert()) setNote(memory.notes.previous ?? '');
+                  if (memory.notes.revert()) finish();
                 }}
               >
                 Revert notes
@@ -188,7 +203,7 @@ export function MemoryPanel({
                 variant="ghost"
                 size="sm"
                 onClick={() => {
-                  if (memory.notes.forget()) setNote('');
+                  if (memory.notes.forget()) finish();
                 }}
               >
                 Forget notes

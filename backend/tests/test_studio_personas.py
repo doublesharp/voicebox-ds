@@ -170,7 +170,10 @@ def test_recorded_words_survive_revision_portability_and_reference_exclusion(lib
     key = actor["words"][0]["guide_id"]
     assert key != "upload"
     assert client.get(f"{URL}/{actor['id']}/readings/{key}").content == clip
-    assert save(client, {**actor, "words": [{**actor["words"][0], "guide_id": actor["readings"][0]["id"]}]}).status_code == 422
+    assert (
+        save(client, {**actor, "words": [{**actor["words"][0], "guide_id": actor["readings"][0]["id"]}]}).status_code
+        == 422
+    )
     actor = save(client, actor).json()
     project = assign(store, store.create_project("Book", script="Mira met Mira.\n\nAway."), actor)
     line, other = project["document"]["passages"]
@@ -178,7 +181,10 @@ def test_recorded_words_survive_revision_portability_and_reference_exclusion(lib
     assert spoken == line["text"]
     assert len(guides) == 1
     assert passage_pronunciation(other, [])[1] == []
-    assert passage_pronunciation(line, [{"id": "mine", "source": "Mira", "replacement": "Meera"}]) == ("Meera met Meera.", [])
+    assert passage_pronunciation(line, [{"id": "mine", "source": "Mira", "replacement": "Meera"}]) == (
+        "Meera met Meera.",
+        [],
+    )
     assert save(client, {**actor, "words": []}).status_code == 200
     assert client.get(f"{URL}/{actor['id']}/readings/{key}").status_code == 404
     assert store.asset_path(guides[0]["asset_id"]).read_bytes() == clip
@@ -232,8 +238,9 @@ def test_preference_and_directed_speed_are_pinned_to_that_cast(library):
     persona = save(client, draft(), [audio(), audio(400)]).json()
     project = store.create_project("Book", script="My line.")
     passage = project["document"]["passages"][0]
-    payload = dict(profile_id=persona["id"], reading_id=persona["readings"][0]["id"],
-                   revision=1, passage_ids=[passage["id"]])
+    payload = dict(
+        profile_id=persona["id"], reading_id=persona["readings"][0]["id"], revision=1, passage_ids=[passage["id"]]
+    )
     for speed in (0.49, 2.01, True, None):
         with pytest.raises(ValueError, match="speed"):
             store.command(project["id"], "cast", project["revision"], "assign_persona", {**payload, "speed": speed})
@@ -242,3 +249,111 @@ def test_preference_and_directed_speed_are_pinned_to_that_cast(library):
     assert client.get(URL).json()["items"][0]["readings"][0]["speed"] == 0.9
     restored = store.command(project["id"], "undo", result["revision"], "undo", {})
     assert restored["document"]["passages"][0]["voice_snapshot"] is None
+
+
+def test_direction_uses_character_and_project_without_updating_them(library):
+    _, client = library
+    character = {"cadence": "Measured", "personality": "Gentle", "style": "Quiet", "range": "Warm"}
+    actor = save(client, {**draft(), "character": character}, [audio(), audio(410)]).json()
+    url = f"{URL}/{actor['id']}/direction"
+    body = dict(revision=1, script="Mira arrived.", use_model=False)
+    first = client.post(url, json=body).json()
+    assert first["speed"] == 0.81
+    assert first["label"] == "Calm"
+    second = client.post(url, json={**body, "instruction": "Urgent, faster!"}).json()
+    assert second["label"] == "Urgent"
+    assert second["speed"] == 1.21
+    assert client.post(url, json={**body, "production": "Brisk"}).json()["speed"] == 0.99
+    assert client.post(url, json={**body, "revision": 2}).status_code == 409
+    assert client.post(url, json={**body, "instruction": "a" * 601}).status_code == 422
+    assert client.get(URL).json()["items"] == [actor]
+
+
+@pytest.mark.parametrize("reply", ["Urgent", "Go outside", "can't decide", "Urge", None, TimeoutError()])
+def test_director_uses_only_local_model_and_registered_labels(library, monkeypatch, reply):
+    from backend import backends
+
+    _, client = library
+    actor = save(client, draft(), [audio(), audio(410)]).json()
+    calls = []
+
+    class Model:
+        model_size = "0.6B"
+
+        def is_loaded(self):
+            return True
+
+        async def generate(self, **kwargs):
+            calls.append(kwargs)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+
+    def local(engine):
+        assert engine == "qwen_llm"
+        return Model()
+
+    monkeypatch.setattr(backends, "get_llm_backend_for_engine", local)
+    body = {"revision": 1, "instruction": "The sky turned black."}
+    result = client.post(f"{URL}/{actor['id']}/direction", json=body).json()
+    assert len(calls) == 1
+    assert calls[0]["max_tokens"] == 32
+    assert result["model"] == ("local" if reply == "Urgent" else "fallback")
+    assert result["label"] == ("Urgent" if reply == "Urgent" else "Calm")
+
+
+@pytest.mark.asyncio
+async def test_uncached_and_cancelled_directions_never_start_downloads(library, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from backend import backends
+    from backend.studio import character_direction as direction
+
+    store, client = library
+    actor = save(client, draft(), [audio(), audio(410)]).json()
+    model = SimpleNamespace(is_loaded=lambda: False, model_size="0.6B", _is_model_cached=lambda _: False)
+    monkeypatch.setattr(backends, "get_llm_backend_for_engine", lambda _: model)
+    brief = direction.Brief(revision=1, instruction="Hurry")
+    assert (await direction.direct(store, actor["id"], brief))["model"] == "uncached"
+
+    async def cancel(*_):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(direction, "model_choice", cancel)
+    with pytest.raises(asyncio.CancelledError):
+        await direction.direct(store, actor["id"], brief)
+
+
+@pytest.mark.asyncio
+async def test_local_persona_mcp_omits_recordings_and_private_notes(library):
+    from fastmcp import FastMCP
+
+    from backend.mcp_server.context import current_remote_addr
+    from backend.studio.persona_tools import register_persona_tools
+
+    store, client = library
+    actor = save(client, draft(), [audio(), audio(410)]).json()
+    mcp = FastMCP("cast")
+    register_persona_tools(mcp, lambda: store)
+    with pytest.raises(Exception, match="only on this device"):
+        await mcp.call_tool("voicebox_personas", {"action": "list"})
+    token = current_remote_addr.set("127.0.0.1")
+    try:
+        result = await mcp.call_tool("voicebox_personas", {"action": "list"})
+        summary = result.structured_content["items"][0]
+        assert set(summary) == {"id", "revision", "name", "readings"}
+        assert set(summary["readings"][0]) == {"id", "label", "speed"}
+        decision = await mcp.call_tool(
+            "voicebox_personas",
+            {
+                "action": "direction",
+                "persona_id": actor["id"],
+                "revision": 1,
+                "use_model": False,
+                "instruction": "Hurry",
+            },
+        )
+        assert decision.structured_content["label"] == "Urgent"
+    finally:
+        current_remote_addr.reset(token)

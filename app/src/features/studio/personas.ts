@@ -16,7 +16,20 @@ export interface Reading {
   duration: number;
 }
 
+export type CharacterTraits = Partial<
+  Record<'personality' | 'style' | 'cadence' | 'range', string>
+>;
+export interface DirectionResult {
+  reading_id: string;
+  label: string;
+  speed: number;
+  reason: string;
+  model: 'local' | 'uncached' | 'fallback' | 'off';
+  pace: 'slow' | 'normal' | 'fast';
+}
+
 export interface Persona {
+  character?: CharacterTraits;
   id: string;
   revision: number;
   name: string;

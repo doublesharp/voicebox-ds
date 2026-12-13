@@ -1,4 +1,4 @@
-import { type Persona, type PersonaDraft, personaForm } from './personas';
+import { type DirectionResult, type Persona, type PersonaDraft, personaForm } from './personas';
 import type {
   AuditionLevel,
   StudioAsset,
@@ -142,8 +142,28 @@ export class StudioClient implements StudioTransport {
     body.append('file', file, 'performance.wav');
     return this.request<{
       rms_dbfs: number;
+      duration_seconds: number;
       issues: Array<{ code: string; message: string; suggestion: string }>;
     }>('/sample-quality/analyze', { method: 'POST', body, signal }, true);
+  }
+  directPersona(
+    persona: Persona,
+    brief: {
+      instruction: string;
+      script: string;
+      production: string;
+      preferred_id?: string;
+      preferred_speed?: number;
+      use_model: boolean;
+    },
+    signal: AbortSignal,
+  ) {
+    return this.request<DirectionResult>(`/personas/${encodeURIComponent(persona.id)}/direction`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision: persona.revision, ...brief }),
+      signal,
+    });
   }
   auditionPersona(
     persona: Persona,

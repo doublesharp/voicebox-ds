@@ -92,7 +92,7 @@ export function PersonaEditor({
         </Field>
       </div>
       <div className="persona-tabs">
-        {['Train', 'Words'].map((label) => (
+        {['Train', 'Character', 'Words'].map((label) => (
           <button
             key={label}
             type="button"
@@ -240,6 +240,35 @@ export function PersonaEditor({
               </Button>
             </div>
           )}
+        </div>
+      )}
+      {section === 'Character' && (
+        <div className="persona-sheet">
+          <p>
+            Describe how this character speaks. Direct uses these traits to suggest a recorded
+            performance and pace.
+          </p>
+          {(
+            [
+              ['personality', 'Personality', 'Curious, warm and slyly funny'],
+              ['style', 'Speaking style', 'Conversational, like telling a story to one friend'],
+              ['cadence', 'Cadence', 'Measured, with a pause before the last word'],
+              ['range', 'Emotional range', 'Quiet wonder, rarely angry, easily moved to laughter'],
+            ] as const
+          ).map(([key, label, placeholder]) => (
+            <Field key={key} label={label}>
+              <Textarea
+                rows={2}
+                maxLength={300}
+                placeholder={placeholder}
+                value={draft.character?.[key] ?? ''}
+                disabled={locked}
+                onChange={(event) =>
+                  change({ ...draft, character: { ...draft.character, [key]: event.target.value } })
+                }
+              />
+            </Field>
+          ))}
         </div>
       )}
       {section === 'Words' && (

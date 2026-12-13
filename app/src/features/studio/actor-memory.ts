@@ -189,3 +189,36 @@ export function selectedDeliveries(project: StudioProject, actor: Persona) {
   }
   return Array.from(groups.values()).sort((a, b) => b.count - a.count);
 }
+
+// Recommend corrections already made for this actor. Never teach a project
+// alias belonging to another character or silently change its matching scope.
+export function recurringCorrections(project: StudioProject, actor: Persona) {
+  const known = new Set(actor.words.map((w) => w.source.toLowerCase()));
+  const lines = project.document.passages
+    .filter((p) => p.profile_id === actor.id)
+    .map((p) => p.text.toLowerCase());
+  const result = [];
+  for (const rule of project.document.pronunciation_rules ?? []) {
+    const word = rule.source.toLowerCase();
+    if (
+      !word ||
+      known.has(word) ||
+      rule.profile_id !== actor.id ||
+      rule.case_sensitive ||
+      !rule.whole_word
+    )
+      continue;
+    const matches = new RegExp(
+      `(?<![\\p{L}\\p{N}_])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`,
+      'u',
+    );
+    let count = 0;
+    for (const text of lines) if (matches.test(text) && ++count === 2) break;
+    if (count === 2) {
+      result.push(rule);
+      known.add(word);
+    }
+    if (result.length >= 3) break;
+  }
+  return result;
+}

@@ -31,6 +31,7 @@ export function PersonaAudition({
   const [results, setResults] = useState<Record<string, Result>>({});
   const [active, setActive] = useState('');
   const [error, setError] = useState('');
+  const clips = useRef<HTMLDivElement>(null);
   const controller = useRef<AbortController>();
   useEffect(() => () => controller.current?.abort(), []);
   const b =
@@ -42,6 +43,7 @@ export function PersonaAudition({
     const job = new AbortController();
     controller.current = job;
     setError('');
+    setResults({});
     try {
       for (const item of pair) {
         setActive(item.label);
@@ -59,7 +61,11 @@ export function PersonaAudition({
     } catch (reason) {
       if (!job.signal.aborted) setError(errorMessage(reason));
     } finally {
-      if (controller.current === job) setActive('');
+      if (controller.current === job) {
+        setActive('');
+        if (!job.signal.aborted)
+          requestAnimationFrame(() => clips.current?.scrollIntoView({ block: 'nearest' }));
+      }
     }
   };
   return (
@@ -107,7 +113,7 @@ export function PersonaAudition({
           {error}
         </p>
       )}
-      <div className={b ? 'persona-pair' : 'persona-words'}>
+      <div ref={clips} className={b ? 'persona-pair' : 'persona-words'}>
         {pair.map((item, i) => {
           const result = results[clipKey(item)];
           return (
@@ -150,6 +156,10 @@ export function PersonaAudition({
           );
         })}
       </div>
+      {results[clipKey(reading)]?.spoken_text &&
+        results[clipKey(reading)].spoken_text !== text.trim() && (
+          <small>Spoken line · {results[clipKey(reading)].spoken_text}</small>
+        )}
       {results[clipKey(reading)] && (
         <small>
           Voice match compares each generated clip with its original recording. Closer to 1 means

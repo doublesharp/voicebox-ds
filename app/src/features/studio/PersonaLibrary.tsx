@@ -14,9 +14,11 @@ import {
   clearPersonaMemory,
   type Preference,
   preferredDelivery,
+  recurringCorrections,
   selectedDeliveries,
   useActorMemory,
 } from './actor-memory';
+import { CharacterDirector } from './CharacterDirector';
 import type { StudioClient, StudioProfile } from './client';
 import { PersonaAudition } from './PersonaAudition';
 import { PersonaEditor } from './PersonaEditor';
@@ -180,6 +182,7 @@ function Library({
     setPace(speed);
   };
   const pick = (preference: Preference) => chooseReading(preference.reading, preference.speed);
+  const [suggestedWord, setSuggestedWord] = useState<string>();
   const [draft, setDraft] = useState<PersonaDraft>();
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -190,6 +193,12 @@ function Library({
   const memory = useActorMemory(client.baseUrl, persona?.id, project?.id);
   const groups = useMemo(
     () => (project && persona ? selectedDeliveries(project, persona) : []),
+    [project, persona],
+  );
+  const noteDirty = !draft && !!confirmDiscard;
+  const corrections = useMemo(
+    () =>
+      project && persona && persona.words.length < 32 ? recurringCorrections(project, persona) : [],
     [project, persona],
   );
   const preferred = persona && preferredDelivery(persona, memory, project?.id);
@@ -257,6 +266,7 @@ function Library({
     setDirty(false);
     setError('');
     setDraft(value);
+    setSuggestedWord(undefined);
     setTab('Performance');
     setDeleting(false);
     panel.current?.closest('.persona-library')?.scrollTo?.(0, 0);
@@ -283,7 +293,9 @@ function Library({
           </DialogTitle>
           <DialogDescription>
             {draft
-              ? 'Give the character a name, then perform the line in their voice.'
+              ? initialWord
+                ? 'Save a word for future passages. Reapply the persona to update this project.'
+                : 'Record a performance, describe the character or teach a word.'
               : onCast
                 ? 'Choose a performance to guide the voice and pace of your narration.'
                 : 'Build a cast for Studio with your own recordings. Each character can have several performances.'}
@@ -300,7 +312,7 @@ function Library({
         <PersonaEditor
           client={client}
           profiles={profiles}
-          initialWord={initialWord}
+          initialWord={initialWord ?? suggestedWord}
           draft={draft}
           dirty={!!confirmDiscard}
           busy={busy}
@@ -364,7 +376,7 @@ function Library({
               Character
               <select
                 aria-label="Character"
-                disabled={busy}
+                disabled={busy || noteDirty}
                 value={persona.id}
                 onChange={(e) => {
                   setSelected(e.target.value);
@@ -380,7 +392,7 @@ function Library({
                 ))}
               </select>
             </label>
-            <Button variant="outline" disabled={busy} onClick={fresh}>
+            <Button variant="outline" disabled={busy || noteDirty} onClick={fresh}>
               <Plus />
               New persona
             </Button>
@@ -397,22 +409,31 @@ function Library({
                   {persona.readings.length === 1 ? 'performance' : 'performances'}
                 </small>
               </div>
-              <Button disabled={busy} variant="outline" size="sm" onClick={() => edit(persona)}>
+              <Button
+                disabled={busy || noteDirty}
+                variant="outline"
+                size="sm"
+                onClick={() => edit(persona)}
+              >
                 <Pencil />
                 Edit persona
               </Button>
             </div>
             <div className="persona-tabs">
-              {['Performance', 'Audition', 'Memory'].map((label) => (
+              {['Performance', 'Direct', 'Audition', 'Memory'].map((label) => (
                 <button
                   key={label}
                   type="button"
                   aria-pressed={tab === label}
-                  disabled={busy}
+                  disabled={busy || noteDirty}
                   onClick={() => setTab(label)}
                 >
-                  {label}
-                  {label === 'Memory' && suggested ? ' •' : ''}
+                  {label === 'Performance' ? 'Reading' : label}
+                  {label === 'Memory' && (suggested || !!corrections.length) && (
+                    <span className="persona-dot">
+                      <span className="sr-only">Suggestions available</span>
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
@@ -433,21 +454,23 @@ function Library({
                 ))}
               </details>
             )}
-            <fieldset className="persona-choices" aria-label="Performances">
-              {persona.readings.map((item, i) => (
-                <button
-                  key={item.id}
-                  disabled={busy}
-                  type="button"
-                  aria-pressed={item === source}
-                  onClick={() => chooseReading(item.id)}
-                >
-                  {item === source ? <Check size={16} /> : <AudioLines size={16} />}
-                  <span>{item.label}</span>
-                  {i === 0 && <small>Default</small>}
-                </button>
-              ))}
-            </fieldset>
+            {tab !== 'Direct' && (
+              <fieldset className="persona-choices" aria-label="Performances">
+                {persona.readings.map((item, i) => (
+                  <button
+                    key={item.id}
+                    disabled={busy || noteDirty}
+                    type="button"
+                    aria-pressed={item === source}
+                    onClick={() => chooseReading(item.id)}
+                  >
+                    {item === source ? <Check size={16} /> : <AudioLines size={16} />}
+                    <span>{item.label}</span>
+                    {i === 0 && <small>Default</small>}
+                  </button>
+                ))}
+              </fieldset>
+            )}
             {preferred && tab === 'Performance' && (
               <div className="persona-actions">
                 <small>
@@ -461,7 +484,7 @@ function Library({
                 )}
               </div>
             )}
-            {tab !== 'Performance' && (
+            {(tab === 'Audition' || tab === 'Memory') && (
               <Field label={`Pace · ${reading.speed.toFixed(2)}×`}>
                 <input
                   aria-label="Performance pace"
@@ -474,7 +497,53 @@ function Library({
                 />
               </Field>
             )}
-            {tab === 'Memory' ? (
+            {tab === 'Memory' &&
+              corrections.map((rule) => (
+                <div key={rule.id} className="persona-notice">
+                  <p>You corrected “{rule.source}” for this character in multiple passages.</p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || noteDirty}
+                    onClick={() =>
+                      void run(async () => {
+                        const file = rule.recording_asset_id
+                          ? new File(
+                              [await client.download(client.assetAudio(rule.recording_asset_id))],
+                              'guide.wav',
+                              { type: 'audio/wav' },
+                            )
+                          : undefined;
+                        edit({
+                          ...persona,
+                          words: [
+                            { source: rule.source, replacement: rule.replacement, file },
+                            ...persona.words,
+                          ],
+                        });
+                        setSuggestedWord(rule.source);
+                        setDirty(true);
+                      })
+                    }
+                  >
+                    Review for persona dictionary
+                  </Button>
+                </div>
+              ))}
+            {tab === 'Direct' ? (
+              <CharacterDirector
+                key={persona.id}
+                client={client}
+                actor={persona}
+                script={script}
+                production={memory.notes.current}
+                preferred={preferred}
+                onPick={(pref, listen) => {
+                  pick(pref);
+                  setTab(listen ? 'Audition' : 'Performance');
+                }}
+              />
+            ) : tab === 'Memory' ? (
               <MemoryPanel
                 key={persona.id}
                 memory={memory}
@@ -484,6 +553,7 @@ function Library({
                 client={client}
                 onPick={pick}
                 groups={groups}
+                setDirty={setDirty}
               />
             ) : tab === 'Audition' ? (
               <PersonaAudition
@@ -529,12 +599,16 @@ function Library({
                 remain.
               </p>
               <div className="persona-actions">
-                <Button variant="outline" disabled={busy} onClick={() => setDeleting(false)}>
+                <Button
+                  variant="outline"
+                  disabled={busy || noteDirty}
+                  onClick={() => setDeleting(false)}
+                >
                   Cancel
                 </Button>
                 <Button
                   variant="destructive"
-                  disabled={busy}
+                  disabled={busy || noteDirty}
                   onClick={() =>
                     void run(async () => {
                       await client.deletePersona(persona);
@@ -553,17 +627,21 @@ function Library({
           ) : (
             <div className="persona-actions persona-end">
               {!onCast && (
-                <Button variant="ghost" disabled={busy} onClick={() => setDeleting(true)}>
+                <Button
+                  variant="ghost"
+                  disabled={busy || noteDirty}
+                  onClick={() => setDeleting(true)}
+                >
                   <Trash2 />
                   Delete
                 </Button>
               )}
-              <Button variant="outline" disabled={busy} onClick={close}>
+              <Button variant="outline" disabled={busy} onClick={confirmDiscard ?? close}>
                 {onCast ? 'Cancel' : 'Done'}
               </Button>
-              {onCast && (
+              {onCast && tab !== 'Direct' && (
                 <Button
-                  disabled={busy || applied}
+                  disabled={busy || applied || noteDirty}
                   onClick={() =>
                     void run(async () => {
                       await onCast(persona, reading);
