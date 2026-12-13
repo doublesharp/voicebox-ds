@@ -180,8 +180,8 @@ def pronunciation_input(text, rules, profile_id=None, *, use_recordings=False, p
     # Stable sorting keeps project rules ahead of persona defaults for the same term.
     applicable.extend(
         dict(id=f"persona-{index}", source=word["source"], replacement=word["replacement"],
-             case_sensitive=False, whole_word=True, profile_id=None)
-        for index, word in enumerate(persona_words)
+             case_sensitive=False, whole_word=True, profile_id=None, recording_asset_id=word.get("recording_asset_id"))
+        for index, word in enumerate(persona_words) if word["replacement"] or (use_recordings and word.get("recording_asset_id"))
     )
     applicable.sort(key=lambda r: (-len(r["source"]), r["profile_id"] is None))
     output, index = [], 0
@@ -200,7 +200,7 @@ def pronunciation_input(text, rules, profile_id=None, *, use_recordings=False, p
                 replacement = rule["replacement"] if rule["replacement"].strip() else actual
                 output.append(replacement)
                 if use_recordings and rule.get("recording_asset_id"):
-                    recordings.setdefault(rule["id"], {
+                    recordings.setdefault(rule["recording_asset_id"], {
                         "asset_id": rule["recording_asset_id"],
                         "reference_text": rule["replacement"].strip() or rule["source"],
                     })

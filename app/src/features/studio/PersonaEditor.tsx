@@ -1,4 +1,4 @@
-import { Check, Mic, Plus, Square, Upload, X } from 'lucide-react';
+import { Check, Mic, Plus, Square, Upload } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { MicrophonePermissionHelp } from '@/components/MicrophoneSelector/MicrophonePermissionHelp';
 import { Button } from '@/components/ui/button';
@@ -6,10 +6,12 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useAudioRecording } from '@/lib/hooks/useAudioRecording';
 import type { StudioClient, StudioProfile } from './client';
+import { TrainingCheck, WordEditor } from './PersonaTraining';
 import { GuidePlayback } from './PronunciationRecording';
 import {
   type DraftReading,
   newReading,
+  nextLesson,
   type PersonaDraft,
   prompts,
   validateDraft,
@@ -21,6 +23,7 @@ interface Props {
   client: StudioClient;
   profiles: Pick<StudioProfile, 'id' | 'name' | 'voice_type'>[];
   draft: PersonaDraft;
+  initialWord?: string;
   dirty: boolean;
   busy: boolean;
   change: (value: PersonaDraft) => void;
@@ -35,6 +38,7 @@ export function PersonaEditor({
   client,
   profiles,
   draft,
+  initialWord,
   dirty,
   capturing,
   setCapturing,
@@ -45,6 +49,9 @@ export function PersonaEditor({
   error,
 }: Props) {
   const [index, setIndex] = useState(0);
+  const [section, setSection] = useState(initialWord ? 'Words' : 'Train');
+  const lesson = nextLesson(draft.readings);
+  const complete = draft.readings.filter((r) => (r.file || r.id) && r.transcript.trim()).length;
 
   const [attempted, setAttempted] = useState(false);
   const reading = draft.readings[index];
@@ -84,162 +91,195 @@ export function PersonaEditor({
           />
         </Field>
       </div>
-      <div className="persona-sheet">
-        <div className="persona-actions">
-          <strong className="persona-name">Performances</strong>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={locked || draft.readings.length >= 8}
-            onClick={() => {
-              const next = draft.readings.length;
-              change({ ...draft, readings: [...draft.readings, newReading(next)] });
-              select(next);
-            }}
-          >
-            <Plus />
-            Add performance
-          </Button>
-        </div>
-        {draft.readings.length > 1 && (
-          <fieldset className="persona-choices" aria-label="Edit a performance">
-            {draft.readings.map((item, i) => (
-              <button
-                key={item.id ?? i}
-                disabled={locked}
-                type="button"
-                aria-pressed={i === index}
-                onClick={() => select(i)}
-              >
-                {i === index && <Check size={15} />}
-                <span>{item.label || `Performance ${i + 1}`}</span>
-                {i === 0 && <small>Default</small>}
-              </button>
-            ))}
-          </fieldset>
-        )}
-        <div className="persona-intro">
-          <Field label="Performance name">
-            <Input
-              disabled={locked}
-              value={reading.label}
-              placeholder="Warm and calm"
-              maxLength={48}
-              onChange={(event) => update({ label: event.target.value })}
-            />
-          </Field>
-          <Field label={`Generation speed · ${reading.speed.toFixed(2)}×`}>
-            <input
-              type="range"
-              min={0.5}
-              max={2}
-              step={0.05}
-              value={reading.speed}
-              disabled={locked}
-              onChange={(e) => update({ speed: e.currentTarget.valueAsNumber })}
-            />
-          </Field>
-        </div>
-        <Field
-          label="Recording script"
-          hint="Read this line or write your own. The transcript must match your recording."
-        >
-          <Textarea
+      <div className="persona-tabs">
+        {['Train', 'Words'].map((label) => (
+          <button
+            key={label}
+            type="button"
+            aria-pressed={section === label}
             disabled={locked}
-            value={reading.transcript}
-            rows={2}
-            maxLength={1200}
-            onChange={(event) => update({ transcript: event.target.value })}
-          />
-        </Field>
-        <Recording
-          key={`${draft.readings.length}-${index}`}
-          client={client}
-          profiles={profiles}
-          personaId={draft.id}
-          reading={reading}
-          update={update}
-          capturing={capturing}
-          setCapturing={setCapturing}
-          busy={busy}
-        />
-        {draft.readings.length > 1 && (
+            onClick={() => setSection(label)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {section === 'Train' && (
+        <div className="persona-sheet">
           <div className="persona-actions">
-            {index > 0 && (
+            <strong className="persona-name">Performances · {complete} of 8 recorded</strong>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={locked || draft.readings.length >= 8}
+              onClick={() => {
+                const next = draft.readings.length;
+                change({
+                  ...draft,
+                  readings: [...draft.readings, newReading(lesson < 0 ? next : lesson)],
+                });
+                select(next);
+              }}
+            >
+              <Plus />
+              Add performance
+            </Button>
+          </div>
+          <small>
+            Start with a natural reading. Add a new mood when you’re ready, or save after one line.
+          </small>
+          {draft.readings.length > 1 && (
+            <fieldset className="persona-choices" aria-label="Edit a performance">
+              {draft.readings.map((item, i) => (
+                <button
+                  key={item.id ?? i}
+                  disabled={locked}
+                  type="button"
+                  aria-pressed={i === index}
+                  onClick={() => select(i)}
+                >
+                  {i === index && <Check size={15} />}
+                  <span>{item.label || `Performance ${i + 1}`}</span>
+                  {i === 0 && <small>Default</small>}
+                </button>
+              ))}
+            </fieldset>
+          )}
+          <div className="persona-intro">
+            <Field label="Performance name">
+              <Input
+                disabled={locked}
+                value={reading.label}
+                placeholder="Warm and calm"
+                maxLength={48}
+                onChange={(event) => update({ label: event.target.value })}
+              />
+            </Field>
+            <Field label={`Generation speed · ${reading.speed.toFixed(2)}×`}>
+              <input
+                type="range"
+                min={0.5}
+                max={2}
+                step={0.05}
+                value={reading.speed}
+                disabled={locked}
+                onChange={(e) => update({ speed: e.currentTarget.valueAsNumber })}
+              />
+            </Field>
+          </div>
+          <Field
+            label="Recording script"
+            hint="Read this line or write your own. The transcript must match your recording."
+          >
+            <Textarea
+              disabled={locked}
+              value={reading.transcript}
+              rows={2}
+              maxLength={1200}
+              onChange={(event) => update({ transcript: event.target.value })}
+            />
+          </Field>
+          <Recording
+            key={`${draft.readings.length}-${index}`}
+            client={client}
+            profiles={profiles}
+            personaId={draft.id}
+            reading={reading}
+            update={update}
+            capturing={capturing}
+            setCapturing={setCapturing}
+            busy={busy}
+          />
+          <TrainingCheck
+            client={client}
+            reading={reading}
+            baseline={draft.readings[0]}
+            personaId={draft.id}
+          />
+          {complete === draft.readings.length && lesson >= 0 && draft.readings.length < 8 && (
+            <div className="persona-actions">
               <Button
                 size="sm"
-                disabled={locked}
                 variant="outline"
+                disabled={locked}
                 onClick={() => {
-                  change({ ...draft, readings: [reading, ...without()] });
+                  change({ ...draft, readings: [...draft.readings, newReading(lesson)] });
+                  select(draft.readings.length);
+                }}
+              >
+                Next · {prompts[lesson].label}
+              </Button>
+              <small>Optional training prompt</small>
+            </div>
+          )}
+          {draft.readings.length > 1 && (
+            <div className="persona-actions">
+              {index > 0 && (
+                <Button
+                  size="sm"
+                  disabled={locked}
+                  variant="outline"
+                  onClick={() => {
+                    change({ ...draft, readings: [reading, ...without()] });
+                    select(0);
+                  }}
+                >
+                  Make default
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={locked}
+                onClick={() => {
+                  change({ ...draft, readings: without() });
                   select(0);
                 }}
               >
-                Make default
+                Remove performance
               </Button>
-            )}
+            </div>
+          )}
+        </div>
+      )}
+      {section === 'Words' && (
+        <section className="persona-words">
+          <p>
+            Record a name or phrase as this character says it. You can also type a spoken alias.
+            Studio keeps the original script.
+          </p>
+          <div className="persona-actions">
+            <strong className="persona-name">Pronunciations</strong>
             <Button
               size="sm"
-              variant="ghost"
-              disabled={locked}
-              onClick={() => {
-                change({ ...draft, readings: without() });
-                select(0);
-              }}
+              variant="outline"
+              disabled={locked || draft.words.length >= 32}
+              onClick={() =>
+                change({ ...draft, words: [{ source: '', replacement: '' }, ...draft.words] })
+              }
             >
-              Remove performance
+              <Plus />
+              Add word
             </Button>
           </div>
-        )}
-      </div>
-      <section className="persona-words">
-        <div className="persona-actions">
-          <strong className="persona-name">Pronunciations</strong>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={locked || draft.words.length >= 32}
-            onClick={() =>
-              change({ ...draft, words: [...draft.words, { source: '', replacement: '' }] })
-            }
-          >
-            <Plus />
-            Add word
-          </Button>
-        </div>
-        {draft.words.map((word, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: All inputs are controlled and the spelling itself is editable.
-          <div className="persona-word" key={i}>
-            {(['source', 'replacement'] as const).map((key) => (
-              <Input
-                key={key}
-                disabled={locked}
-                aria-label={`${key === 'source' ? 'Spelling' : 'Say as'} ${i + 1}`}
-                placeholder={key === 'source' ? 'Spelling' : 'Say as'}
-                value={word[key]}
-                maxLength={key === 'source' ? 200 : 500}
-                onChange={(event) =>
-                  change({
-                    ...draft,
-                    words: draft.words.map((w, n) =>
-                      n === i ? { ...w, [key]: event.target.value } : w,
-                    ),
-                  })
-                }
-              />
-            ))}
-            <Button
-              size="icon"
-              variant="ghost"
-              disabled={locked}
-              aria-label={`Remove word ${i + 1}`}
-              onClick={() => change({ ...draft, words: draft.words.filter((_, n) => n !== i) })}
-            >
-              <X />
-            </Button>
-          </div>
-        ))}
-      </section>
+          {draft.words.map((word, i) => (
+            <WordEditor
+              // biome-ignore lint/suspicious/noArrayIndexKey: Reordering is disabled during recording. Spelling can change.
+              key={i}
+              word={word}
+              index={i}
+              client={client}
+              personaId={draft.id}
+              locked={locked}
+              setCapturing={setCapturing}
+              change={(next) =>
+                change({ ...draft, words: draft.words.map((w, n) => (i === n ? next : w)) })
+              }
+              remove={() => change({ ...draft, words: draft.words.filter((_, n) => i !== n) })}
+            />
+          ))}
+        </section>
+      )}
       <p className="studio-note">
         Save only voices you have permission to use. Your Voicebox server stores the recordings.
         Qwen uses the selected performance as its reference. Character notes are for you.
@@ -259,6 +299,8 @@ export function PersonaEditor({
           onClick={() => {
             setAttempted(true);
             if (!issue) save();
+            else if (issue.includes('pronunciation')) setSection('Words');
+            else setSection('Train');
           }}
         >
           {busy ? 'Saving…' : draft.id ? `Save version ${draft.revision + 1}` : 'Save persona'}

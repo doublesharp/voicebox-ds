@@ -69,7 +69,17 @@ def sample_ids(voice):
         ):
             raise ValueError("invalid voice sample")
         found.add(sample["asset_id"])
+    found.update(guide_ids(voice))
     return found
+
+
+def guide_ids(voice):
+    persona = voice.get("persona")
+    if not persona:
+        return set()
+    from .personas import FrozenPersona
+
+    return {w.recording_asset_id for w in FrozenPersona.model_validate(persona).words if w.recording_asset_id}
 
 
 def unavailable_references(voice):
@@ -93,6 +103,9 @@ def _without_sample_references(project, *, all_samples=False):
         for sample in voice.get("samples", []) if voice.get("voice_type") == "cloned" else []:
             if sample.get("asset_id") in omitted:
                 sample.pop("asset_id")
+        for word in voice.get("persona", {}).get("words", []):
+            if word.get("recording_asset_id") in omitted:
+                word.pop("recording_asset_id")
         if isinstance(voice.get("reference_assets"), list):
             voice["reference_assets"] = [ident for ident in voice["reference_assets"] if ident not in omitted]
     return result
@@ -190,6 +203,16 @@ def prepare_export(project, assets, *, take_scope="all", include_regeneration_re
     available = {asset["id"] for asset in assets}
     omitted = set()
     if not include_regeneration_references:
+        # A matched guide is also present in the frozen synthesis request.
+        # Omit that duplicate reference, preserving project dictionary clips.
+        for item in [*result.get("takes", []), *result.get("jobs", [])]:
+            request = item.get("request") or {}
+            if isinstance(request, dict) and request.get("pronunciation_recordings"):
+                voice = (request.get("passage") or {}).get("voice_snapshot") or {}
+                guides = guide_ids(voice)
+                request["pronunciation_recordings"] = [
+                    r for r in request["pronunciation_recordings"] if r["asset_id"] not in guides
+                ]
         omitted = optional_reference_ids(result) & available
         mark_missing_references(result, omitted)
     kept = available - omitted

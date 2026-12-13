@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useStudio } from './context';
 import { isJobActive, splitScriptWithChapters, takeChange } from './domain';
+import { PersonaLibrary } from './PersonaLibrary';
 import { PassageCue, ProductionGuide } from './ProductionGuide';
 import { EmptyState, Field, StudioButton } from './ui';
 
@@ -31,6 +32,7 @@ export function ScriptEditor({
   const studio = useStudio();
   const { project, session, save, canMutate } = studio;
   const passageControlId = useId();
+  const [word, setWord] = useState<{ passage: string; text: string }>();
   const [pasteOpen, setPasteOpen] = useState(false);
   const [text, setText] = useState('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -254,6 +256,18 @@ export function ScriptEditor({
                   className="studio-script-input"
                   rows={1}
                   value={currentText}
+                  onSelect={(event) => {
+                    if (!passage.voice_snapshot?.persona) return;
+                    const node = event.currentTarget;
+                    const selected = node.value
+                      .slice(node.selectionStart, node.selectionEnd)
+                      .trim();
+                    setWord(
+                      selected && selected.length <= 200 && !/[\r\n]/.test(selected)
+                        ? { passage: passage.id, text: selected }
+                        : undefined,
+                    );
+                  }}
                   disabled={passage.locked || save.status === 'recovery'}
                   onFocus={() => studio.selectPassage(passage.id)}
                   onChange={(event) =>
@@ -261,6 +275,23 @@ export function ScriptEditor({
                   }
                 />
               </div>
+              {passage.voice_snapshot?.persona &&
+                word?.passage === passage.id &&
+                studio.selectedPassageId === passage.id &&
+                currentText.includes(word.text) && (
+                  <div className="studio-action-row">
+                    <PersonaLibrary
+                      key={studio.client.baseUrl + word.text}
+                      client={studio.client}
+                      profiles={studio.profiles}
+                      initialWord={word.text}
+                      currentId={passage.profile_id}
+                    />
+                    <small>
+                      “{word.text}” · {String(passage.voice_snapshot.name)}
+                    </small>
+                  </div>
+                )}
               {(studio.selectedPassageId === passage.id || chapterTitle) && (
                 <details className="studio-passage-chapter">
                   <summary>{chapterTitle || 'Add chapter title'}</summary>

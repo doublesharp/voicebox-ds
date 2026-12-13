@@ -3,6 +3,9 @@ import type { PronunciationRule } from './pronunciation';
 export interface PersonaWord {
   source: string;
   replacement: string;
+  guide_id?: string;
+  recording_asset_id?: string;
+  file?: File;
 }
 
 export interface Reading {
@@ -42,16 +45,32 @@ export const prompts = [
     text: 'The last ferry left the harbor this morning. I can still hear the bell.',
   },
   {
+    label: 'Conversation',
+    text: 'Tell me about your day. I have a little time before the next boat comes in.',
+  },
+  {
+    label: 'Question',
+    text: 'Did you really sail all that way just to bring me this letter?',
+  },
+  {
+    label: 'Excitement',
+    text: 'We did it! Look at those lights dancing all the way across the water!',
+  },
+  {
+    label: 'Sadness',
+    text: 'I still set a place at the table for him. It’s hard to let go of old habits.',
+  },
+  {
+    label: 'Emphasis',
+    text: 'You must follow the blue lights. The red lights lead to the rocks.',
+  },
+  {
     label: 'Relief',
     text: 'You came back. I kept the light on, just in case you found your way home.',
   },
   {
     label: 'Urgency',
     text: 'Wait! There’s still time. If we leave now, we can catch the last train.',
-  },
-  {
-    label: 'Wonder',
-    text: 'For a moment the whole sky went quiet. Then every star lit up at once.',
   },
 ];
 
@@ -62,6 +81,11 @@ export function newReading(index: number): DraftReading {
     transcript: prompt?.text ?? '',
     speed: 1,
   };
+}
+
+export function nextLesson(readings: DraftReading[]) {
+  const labels = new Set(readings.map((item) => item.label.trim().toLowerCase()));
+  return prompts.findIndex((prompt) => !labels.has(prompt.label.toLowerCase()));
 }
 
 export function validateDraft(draft: PersonaDraft) {
@@ -78,7 +102,8 @@ export function validateDraft(draft: PersonaDraft) {
   const words = new Set<string>();
   for (const w of draft.words) {
     const key = w.source.trim().toLowerCase();
-    if (!key || !w.replacement.trim()) return 'Complete both sides of each pronunciation.';
+    if (!key || (!w.replacement.trim() && !w.guide_id && !w.file))
+      return 'Enter the spelling and a recording or spoken alias.';
     if (words.has(key)) return `Keep one pronunciation for “${w.source}”.`;
     words.add(key);
   }
@@ -91,7 +116,11 @@ export function personaForm(draft: PersonaDraft) {
     if (file) body.append('files', file);
     return { id: file ? undefined : id, label, speed, transcript };
   });
-  body.append('manifest', JSON.stringify({ ...draft, readings }));
+  const words = draft.words.map(({ source, replacement, file, guide_id }) => {
+    if (file) body.append('guides', file);
+    return { source, replacement, guide_id: file ? 'upload' : guide_id };
+  });
+  body.append('manifest', JSON.stringify({ ...draft, readings, words }));
   return body;
 }
 

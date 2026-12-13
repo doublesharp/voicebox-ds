@@ -155,3 +155,73 @@ def test_bad_recordings_and_cross_persona_edits_are_atomic(library):
     assert save(client, {**first, "readings": first["readings"] * 2}).status_code == 422
     assert save(client, {**first, "words": first["words"] * 2}).status_code == 422
     assert client.get(URL).json()["items"] == [first]
+
+
+def test_recorded_words_survive_revision_portability_and_reference_exclusion(library, tmp_path):
+    store, client = library
+    data = draft()
+    data["words"] = [{"source": "Mira", "replacement": "", "guide_id": "upload"}]
+    form = {"manifest": json.dumps(data)}
+    files = [("files", ("reading.wav", audio(freq))) for freq in (220, 350)]
+    assert client.post(URL, data=form, files=files).status_code == 422
+    assert client.post(URL, data=form, files=[*files, ("guides", ("long.wav", audio(330, 9)))]).status_code == 422
+    clip = audio(330, 1)
+    actor = client.post(URL, data=form, files=[*files, ("guides", ("word.wav", clip))]).json()
+    key = actor["words"][0]["guide_id"]
+    assert key != "upload"
+    assert client.get(f"{URL}/{actor['id']}/readings/{key}").content == clip
+    assert save(client, {**actor, "words": [{**actor["words"][0], "guide_id": actor["readings"][0]["id"]}]}).status_code == 422
+    actor = save(client, actor).json()
+    project = assign(store, store.create_project("Book", script="Mira met Mira.\n\nAway."), actor)
+    line, other = project["document"]["passages"]
+    spoken, guides = passage_pronunciation(line, [])
+    assert spoken == line["text"]
+    assert len(guides) == 1
+    assert passage_pronunciation(other, [])[1] == []
+    assert passage_pronunciation(line, [{"id": "mine", "source": "Mira", "replacement": "Meera"}]) == ("Meera met Meera.", [])
+    assert save(client, {**actor, "words": []}).status_code == 200
+    assert client.get(f"{URL}/{actor['id']}/readings/{key}").status_code == 404
+    assert store.asset_path(guides[0]["asset_id"]).read_bytes() == clip
+    for include in (True, False):
+        path = tmp_path / f"{include}.zip"
+        write_archive(project, project["assets"], store.asset_path, path, include_regeneration_references=include)
+        copy = StudioStore(tmp_path / f"import-{include}")
+        loaded = import_archive(copy, path)
+        passage = loaded["document"]["passages"][0]
+        guide = passage_pronunciation(passage, [])[1][0]["asset_id"]
+        assert guide != guides[0]["asset_id"]
+        if include:
+            assert copy.asset_path(guide).read_bytes() == clip
+        else:
+            assert guide in passage["voice_snapshot"]["unavailable_references"]
+            assert not loaded["assets"]
+
+
+def test_audition_uses_common_script_and_disposes_references(library, monkeypatch):
+    from backend.studio import persona_audition
+
+    store, client = library
+    actor = save(client, draft(), [audio(), audio(400)]).json()
+    paths = []
+
+    async def synth(request, refs):
+        assert request["spoken_text"] == "Myra spoke."
+        assert request["effective_direction"]["speed"] == 0.9
+        paths.append(refs.asset_path(actor["readings"][0]["id"]))
+        assert paths[-1].is_file()
+        return np.ones(24000) * 0.1, 24000
+
+    async def compare(*_):
+        return persona_audition.cosine([1, 0], [1, 1])
+
+    monkeypatch.setattr(persona_audition, "synthesize", synth)
+    monkeypatch.setattr(persona_audition, "_similarity", compare)
+    url = f"{URL}/{actor['id']}/audition"
+    body = dict(revision=1, text="Mira spoke.", reading_id=actor["readings"][0]["id"])
+    result = client.post(url, json=body).json()
+    assert result["similarity"] == 0.707
+    assert result["duration"] == 1
+    assert not paths[0].exists()
+    assert not store.list_projects()
+    assert client.post(url, json={**body, "text": "x" * 301}).status_code == 422
+    assert client.post(url, json={**body, "revision": 2}).status_code == 409

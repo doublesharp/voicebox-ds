@@ -62,6 +62,9 @@ def import_archive(store, archive_path):
                 value["unavailable_references"] = [ref(x) for x in value["unavailable_references"]]
             for sample in value.get("samples", []):
                 sample["asset_id"] = ref(sample["asset_id"])
+            for word in value.get("persona", {}).get("words", []):
+                if word.get("recording_asset_id"):
+                    word["recording_asset_id"] = ref(word["recording_asset_id"])
             if "reference_assets" in value:
                 value["reference_assets"] = [ref(x) for x in value["reference_assets"]]
             return value

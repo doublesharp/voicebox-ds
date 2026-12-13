@@ -228,7 +228,7 @@ def _validate_project(project, assets):
         if "passage" in take.get("request", {}) and not isinstance(take["request"]["passage"], dict):
             raise ValueError("invalid frozen passage snapshot")
         recordings = take.get("request", {}).get("pronunciation_recordings", [])
-        if not isinstance(recordings, list) or len(recordings) > 200 or any(
+        if not isinstance(recordings, list) or len(recordings) > 232 or any(
             not isinstance(recording, dict)
             or not isinstance(recording.get("asset_id"), str)
             or recording["asset_id"] not in assets

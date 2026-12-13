@@ -140,6 +140,8 @@ export function Director({
       key={client.baseUrl}
       client={client}
       profiles={profiles}
+      script={currentText}
+      language={passage.language}
       currentId={pinned ? passage.profile_id : null}
       currentRevision={pinned?.revision}
       currentReading={pinned?.reading_id}

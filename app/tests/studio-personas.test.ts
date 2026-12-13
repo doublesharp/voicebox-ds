@@ -2,8 +2,11 @@ import { expect, test } from 'bun:test';
 import { StudioClient } from '../src/features/studio/client';
 import {
   newReading,
+  nextLesson,
   type Persona,
   type PersonaDraft,
+  personaForm,
+  prompts,
   validateDraft,
   withPersonaWords,
 } from '../src/features/studio/personas';
@@ -96,4 +99,37 @@ test('the script preview honors project overrides without leaking defaults into 
   );
   expect(withPersonaWords(project)).toBe(project);
   expect(project).toHaveLength(1);
+});
+
+test('a spoken word works without an alias and attaches only fresh audio', () => {
+  const file = new File(['word'], 'word.wav');
+  const draft = {
+    ...character,
+    words: [
+      { source: 'Mira', replacement: '', file },
+      { source: 'Harbor', replacement: '', guide_id: 'kept' },
+    ],
+  };
+  expect(validateDraft(draft)).toBeNull();
+  const form = personaForm(draft);
+  expect(form.getAll('guides')).toHaveLength(1);
+  expect(
+    JSON.parse(String(form.get('manifest'))).words.map((w: { guide_id: string }) => w.guide_id),
+  ).toEqual(['upload', 'kept']);
+  const snapshot = {
+    revision: 3,
+    label: 'Quiet',
+    reading_id: 'a',
+    speed: 1,
+    words: [{ source: 'Mira', replacement: '', recording_asset_id: 'clip' }],
+  };
+  const preview = previewPronunciation('Mira', withPersonaWords([], snapshot), character.id, true);
+  expect(preview.text).toBe('Mira');
+  expect(preview.recordings.size).toBe(1);
+});
+
+test('guided training skips completed styles even if the actor changed their order', () => {
+  const custom = { ...newReading(1), label: 'Custom' };
+  expect(nextLesson([newReading(2), custom, newReading(0)])).toBe(1);
+  expect(nextLesson(prompts.map((_, i) => newReading(i)))).toBe(-1);
 });

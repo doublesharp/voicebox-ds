@@ -20,6 +20,9 @@ def frozen_identity(take, asset_hash):
         voice.pop("name", None)
         for sample in voice.get("samples", []):
             sample["asset_id"] = asset_hash(sample["asset_id"]) or sample["asset_id"]
+        for word in voice.get("persona", {}).get("words", []):
+            if word.get("recording_asset_id"):
+                word["recording_asset_id"] = asset_hash(word["recording_asset_id"]) or word["recording_asset_id"]
         return voice
     source = request.get("legacy_generation_id")
     version = request.get("legacy_version_id")

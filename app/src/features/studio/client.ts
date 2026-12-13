@@ -137,6 +137,34 @@ export class StudioClient implements StudioTransport {
   profiles(signal?: AbortSignal) {
     return this.request<StudioProfile[]>('/profiles', { signal }, true);
   }
+  checkPerformance(file: Blob, signal: AbortSignal) {
+    const body = new FormData();
+    body.append('file', file, 'performance.wav');
+    return this.request<{
+      rms_dbfs: number;
+      issues: Array<{ code: string; message: string; suggestion: string }>;
+    }>('/sample-quality/analyze', { method: 'POST', body, signal }, true);
+  }
+  auditionPersona(
+    persona: Persona,
+    reading_id: string,
+    text: string,
+    language: string,
+    speed: number,
+    signal: AbortSignal,
+  ) {
+    return this.request<{
+      wav: string;
+      similarity: number | null;
+      spoken_text: string;
+      duration: number;
+    }>(`/personas/${encodeURIComponent(persona.id)}/audition`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision: persona.revision, reading_id, text, language, speed }),
+      signal,
+    });
+  }
   personas(signal?: AbortSignal) {
     return this.request<{ items: Persona[] }>('/personas', { signal });
   }

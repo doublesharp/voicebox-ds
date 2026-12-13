@@ -10,6 +10,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import type { StudioClient, StudioProfile } from './client';
+import { PersonaAudition } from './PersonaAudition';
 import { PersonaEditor } from './PersonaEditor';
 import { GuidePlayback } from './PronunciationRecording';
 import { newReading, type Persona, type PersonaDraft, type Reading } from './personas';
@@ -20,6 +21,9 @@ import './personas.css';
 interface Props {
   client: StudioClient;
   profiles: Pick<StudioProfile, 'id' | 'name' | 'voice_type'>[];
+  initialWord?: string;
+  script?: string;
+  language?: string;
   currentId?: string | null;
   currentRevision?: number;
   currentReading?: string;
@@ -70,9 +74,19 @@ export function PersonaLibrary(props: Props) {
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline" disabled={props.disabled} size={props.onCast ? 'sm' : 'default'}>
+        <Button
+          variant="outline"
+          disabled={props.disabled}
+          size={props.onCast || props.initialWord ? 'sm' : 'default'}
+        >
           <Drama />
-          {props.onCast ? (props.currentId ? 'Change persona' : 'Choose persona') : 'Personas'}
+          {props.initialWord
+            ? 'Teach word'
+            : props.onCast
+              ? props.currentId
+                ? 'Change persona'
+                : 'Choose persona'
+              : 'Personas'}
         </Button>
       </DialogTrigger>
       {open && (
@@ -114,6 +128,9 @@ export function PersonaLibrary(props: Props) {
 
 function Library({
   hidden,
+  script,
+  language,
+  initialWord,
   client,
   profiles,
   onCast,
@@ -139,6 +156,7 @@ function Library({
   setBusy: (value: boolean) => void;
   setDirty: (value: boolean) => void;
 }) {
+  const [tab, setTab] = useState('Performance');
   const [items, setItems] = useState<Persona[]>();
   const [selected, setSelected] = useState(currentId);
   const [readingId, setReadingId] = useState(currentReading);
@@ -157,13 +175,35 @@ function Library({
     client
       .personas(controller.signal)
       .then((result) => {
-        if (!controller.signal.aborted) setItems(result.items);
+        if (controller.signal.aborted) return;
+        setItems(result.items);
+        if (initialWord && currentId) {
+          const item = result.items.find((p) => p.id === currentId);
+          if (!item) {
+            setError('This persona is no longer in the library.');
+            return;
+          }
+          const prior = item.words.find(
+            (w) => w.source.toLowerCase() === initialWord.toLowerCase(),
+          );
+          if (!prior && item.words.length >= 32) {
+            setError('Remove a pronunciation before teaching a new word.');
+            return;
+          }
+          setDraft({
+            ...item,
+            words: [
+              prior ?? { source: initialWord, replacement: '' },
+              ...item.words.filter((w) => w !== prior),
+            ],
+          });
+        }
       })
       .catch((reason) => {
         if (!controller.signal.aborted) setError(errorMessage(reason));
       });
     return () => controller.abort();
-  }, [client, reload]);
+  }, [client, reload, initialWord, currentId]);
   const run = async (action: () => Promise<void>) => {
     if (active.current) return;
     setBusy(true);
@@ -182,6 +222,7 @@ function Library({
     setDirty(false);
     setError('');
     setDraft(value);
+    setTab('Performance');
     setDeleting(false);
     panel.current?.closest('.persona-library')?.scrollTo?.(0, 0);
   };
@@ -224,6 +265,7 @@ function Library({
         <PersonaEditor
           client={client}
           profiles={profiles}
+          initialWord={initialWord}
           draft={draft}
           dirty={!!confirmDiscard}
           busy={busy}
@@ -235,11 +277,15 @@ function Library({
           }}
           capturing={capturing}
           setCapturing={setCapturing}
-          cancel={confirmDiscard ?? (() => edit())}
+          cancel={confirmDiscard ?? (initialWord ? close : () => edit())}
           save={() =>
             void run(async () => {
               const saved = await client.savePersona(draft);
               setItems((old) => [saved, ...(old ?? []).filter((item) => item.id !== saved.id)]);
+              if (initialWord) {
+                close();
+                return;
+              }
               setSelected(saved.id);
               setReadingId(undefined);
               edit();
@@ -321,14 +367,33 @@ function Library({
                 Edit persona
               </Button>
             </div>
-            {persona.description && <p>{persona.description}</p>}
-            {persona.words.length > 0 && (
+            <div className="persona-tabs">
+              {['Performance', 'Audition'].map((label) => (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={tab === label}
+                  disabled={busy}
+                  onClick={() => setTab(label)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {tab === 'Performance' && persona.description && <p>{persona.description}</p>}
+            {tab === 'Performance' && persona.words.length > 0 && (
               <details>
                 <summary>Pronunciations ({persona.words.length})</summary>
                 {persona.words.map((word) => (
-                  <p key={word.source}>
-                    {word.source} → {word.replacement}
-                  </p>
+                  <div key={word.source}>
+                    {word.source} → {word.replacement || 'Recorded guide'}
+                    {word.guide_id && (
+                      <GuidePlayback
+                        url={client.readingUrl(persona.id, word.guide_id)}
+                        label={`${word.source} pronunciation`}
+                      />
+                    )}
+                  </div>
                 ))}
               </details>
             )}
@@ -347,15 +412,29 @@ function Library({
                 </button>
               ))}
             </fieldset>
-            <p className="persona-quote">“{reading.transcript}”</p>
-            <div className="persona-actions">
-              <GuidePlayback
-                key={reading.id}
-                label={`${reading.label} reference`}
-                url={client.readingUrl(persona.id, reading.id)}
+            {tab === 'Audition' ? (
+              <PersonaAudition
+                key={persona.id + persona.revision}
+                client={client}
+                persona={persona}
+                reading={reading}
+                script={script}
+                language={language}
+                onSelect={setReadingId}
               />
-              <span className="studio-note">Generation speed {reading.speed.toFixed(2)}×</span>
-            </div>
+            ) : (
+              <>
+                <p className="persona-quote">“{reading.transcript}”</p>
+                <div className="persona-actions">
+                  <GuidePlayback
+                    key={reading.id}
+                    label={`${reading.label} reference`}
+                    url={client.readingUrl(persona.id, reading.id)}
+                  />
+                  <span className="studio-note">Generation speed {reading.speed.toFixed(2)}×</span>
+                </div>
+              </>
+            )}
           </div>
           {currentId === persona.id && currentRevision !== persona.revision && (
             <p className="persona-notice">

@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 import soundfile as sf
-from fastapi import APIRouter, File, Form, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -19,9 +19,17 @@ class _Fields(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True, allow_inf_nan=False)
 
 
-class Word(_Fields):
+class Alias(_Fields):
     source: str = Field(min_length=1, max_length=200, pattern=r"^[^\r\n\x00]+$")
-    replacement: str = Field(min_length=1, max_length=500, pattern=r"^[^\r\n\x00]+$")
+    replacement: str = Field(max_length=500, pattern=r"^[^\r\n\x00]*$")
+
+
+class Word(Alias):
+    guide_id: str | None = Field(default=None, min_length=1, max_length=64)
+
+
+class FrozenWord(Alias):
+    recording_asset_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class Reading(_Fields):
@@ -36,7 +44,7 @@ class FrozenPersona(_Fields):
     reading_id: str = Field(min_length=1, max_length=64)
     label: str = Field(min_length=1, max_length=48)
     speed: float = Field(ge=0.5, le=2.0)
-    words: list[Word] = Field(max_length=32)
+    words: list[FrozenWord] = Field(max_length=32)
 
 
 class Persona(_Fields):
@@ -48,7 +56,7 @@ class Persona(_Fields):
     words: list[Word] = Field(max_length=32)
 
 
-def _audio(file):
+def _audio(file, *, guide=False):
     # Decode a bounded clip before acquiring the library write lock.
     data = file.read(12 * 1024 * 1024 + 1)
     if len(data) > 12 * 1024 * 1024:
@@ -58,7 +66,9 @@ def _audio(file):
             if audio.channels not in (1, 2) or not 8000 <= audio.samplerate <= 96000:
                 raise ValueError("Choose a mono or stereo recording between 8 and 96 kHz.")
             rate = audio.samplerate
-            if not 2 * rate <= audio.frames <= 30 * rate:
+            if guide and not 0.15 * rate <= audio.frames <= 8 * rate:
+                raise ValueError("Record each pronunciation for 0.15 to 8 seconds.")
+            if not guide and not 2 * rate <= audio.frames <= 30 * rate:
                 raise ValueError("Each performance must last between 2 and 30 seconds.")
             samples = audio.read(dtype="float32", always_2d=True).mean(axis=1)
             if len(samples) != audio.frames:
@@ -82,7 +92,7 @@ def _current(db, ident, revision):
     return current
 
 
-def save_persona(store, manifest, uploads):
+def save_persona(store, manifest, uploads, guides=()):
     try:
         model = Persona.model_validate_json(manifest)
     except ValidationError as exc:
@@ -94,12 +104,21 @@ def save_persona(store, manifest, uploads):
     retained = [r.id for r in model.readings if r.id is not None]
     if len(set(retained)) != len(retained) or len(retained) + len(uploads) != len(model.readings):
         raise ValueError("Attach one recording per new performance.")
+    if any(not w.replacement and not w.guide_id for w in model.words):
+        raise ValueError("Add a spoken alias or recording for each pronunciation.")
+    if sum(w.guide_id == "upload" for w in model.words) != len(guides):
+        raise ValueError("Attach one recording per new word guide.")
+    word_audio = iter([_audio(g.file, guide=True)[0] for g in guides])
     files = iter([_audio(upload.file) for upload in uploads])
-    data = model.model_dump()
+    data = model.model_dump(exclude_none=True)
+    # Preserve the explicit nullable reading id expected below.
+    data["readings"] = [reading.model_dump() for reading in model.readings]
+    old_guides = set()
     with store.connect() as db:
         db.execute("BEGIN IMMEDIATE")
         if model.id:
             previous = _current(db, model.id, model.revision)
+            old_guides = {w["guide_id"] for w in previous["words"] if w.get("guide_id")}
             saved = {r["id"]: r["duration"] for r in previous["readings"]}
         else:
             if model.revision != 0:
@@ -118,7 +137,18 @@ def save_persona(store, manifest, uploads):
                 reading["duration"] = saved[reading["id"]]
             else:
                 raise ValueError("This performance is not part of the persona.")
-        for removed in set(saved) - set(retained):
+        kept_guides = set()
+        for word in data["words"]:
+            guide_id = word.get("guide_id")
+            if not guide_id:
+                continue
+            if guide_id == "upload":
+                guide_id = word["guide_id"] = uid()
+                db.execute("INSERT INTO persona_audio VALUES (?,?,?)", (ident, guide_id, next(word_audio)))
+            elif guide_id not in old_guides or guide_id in kept_guides:
+                raise ValueError("Choose a recording from the persona dictionary.")
+            kept_guides.add(guide_id)
+        for removed in (set(saved) - set(retained)) | (old_guides - kept_guides):
             db.execute("DELETE FROM persona_audio WHERE persona_id=? AND id=?", (ident, removed))
         data["revision"] += 1
         db.execute(
@@ -135,27 +165,19 @@ def _recording(db, ident, reading):
     return row[0]
 
 
-def cast(store, db, project_id, payload, published, variant):
-    """Freeze one take with its own transcript. Recasting is an explicit project edit."""
-    ident = payload.get("profile_id")
-    if not isinstance(ident, str):
-        raise ValueError("Choose a persona.")
-    # A stale library selection invalidates just this command. It isn't a
-    # project revision conflict and must not remain in the client's retry queue.
-    try:
-        current = _current(db, ident, payload.get("revision"))
-    except (NotFound, Conflict) as exc:
-        raise ValueError(str(exc)) from exc
-    reading = next((r for r in current["readings"] if r["id"] == payload.get("reading_id")), None)
+def resolve_performance(db, ident, revision, reading_id, variant, copy_recording):
+    current = _current(db, ident, revision)
+    reading = next((r for r in current["readings"] if r["id"] == reading_id), None)
     if not reading:
         raise ValueError("Choose a performance from this persona.")
-    audio = _recording(db, ident, reading["id"])
-    asset_id = uid()
-    with TemporaryDirectory(dir=store.root) as temp:
-        source = Path(temp) / "reference.wav"
-        source.write_bytes(audio)
-        publish_audio(db, store.asset_dir, project_id, source, asset_id)
-        published.append(store.asset_dir / asset_id)
+    words = []
+    for entry in current["words"]:
+        word = dict(entry)
+        guide = word.pop("guide_id", None)
+        if guide:
+            word["recording_asset_id"] = copy_recording(guide)
+        words.append(word)
+    asset_id = copy_recording(reading_id)
     return {
         **variant,
         "id": ident,
@@ -167,13 +189,45 @@ def cast(store, db, project_id, payload, published, variant):
             "reading_id": reading["id"],
             "label": reading["label"],
             "speed": reading["speed"],
-            "words": current["words"],
+            "words": words,
         },
     }
 
 
+def cast(store, db, project_id, payload, published, variant):
+    """Freeze one take with its own transcript. Recasting is an explicit project edit."""
+    ident = payload.get("profile_id")
+    if not isinstance(ident, str):
+        raise ValueError("Choose a persona.")
+    def copy_recording(key):
+        asset_id = uid()
+        with TemporaryDirectory(dir=store.root) as temp:
+            source = Path(temp) / "reference.wav"
+            source.write_bytes(_recording(db, ident, key))
+            publish_audio(db, store.asset_dir, project_id, source, asset_id)
+            published.append(store.asset_dir / asset_id)
+        return asset_id
+
+    # Reject only this selection, without putting the project journal in conflict.
+    try:
+        return resolve_performance(db, ident, payload.get("revision"), payload.get("reading_id"), variant, copy_recording)
+    except (NotFound, Conflict) as exc:
+        raise ValueError(str(exc)) from exc
+
+
 def make_persona_router(store, call):
     router = APIRouter(prefix="/personas")
+
+    from .persona_audition import Audition, audition
+
+    @router.post("/{ident}/audition")
+    async def listen(ident: str, body: Audition, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            return await audition(store, ident, body)
+        except (Conflict, NotFound, ValueError, RuntimeError) as exc:
+            status = 409 if isinstance(exc, Conflict) else 404 if isinstance(exc, NotFound) else 422
+            raise HTTPException(status, detail=str(exc)) from exc
 
     @router.get("")
     def library():
@@ -181,8 +235,9 @@ def make_persona_router(store, call):
             return {"items": [json.loads(row[0]) for row in db.execute("SELECT body FROM personas ORDER BY name_key")]}
 
     @router.post("")
-    def save(manifest: str = Form(...), files: list[UploadFile] | None = File(None)):
-        return call(save_persona, store, manifest, files or [])
+    def save(manifest: str = Form(...), files: list[UploadFile] | None = File(None),
+             guides: list[UploadFile] | None = File(None)):
+        return call(save_persona, store, manifest, files or [], guides or [])
 
     @router.get("/{ident}/readings/{reading}")
     def get_audio(ident: str, reading: str):
