@@ -7,6 +7,41 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-12
+
+Voicebox DS 0.7.0 brings the script, cast and finished production into one Studio project. Start with a YouTube video, audiobook, podcast, newscast or product review. Studio shows which lines still need a voice or a new take and helps you move the finished narration into the mix.
+
+### Voices and pronunciation
+
+- Build a reusable persona from your own recordings or an existing cloned voice. Record several performances, check recording levels and compare two readings of the same line.
+- Suggest a performance and pace from written direction or a reading you record. You can remember delivery choices for a character or just for one production.
+- Select a word in a cloned Qwen voice sample to teach its pronunciation. Use an installed Whisper model to locate the word or trim the clip by ear.
+- Use **Check words** to review likely English pronunciation issues. Tag individual mentions so a guest and a town named Mira can sound different while the spelling stays the same in captions.
+- Restore earlier persona versions or export a private backup. These packs include original recordings, so share them only with permission.
+
+### Production and delivery
+
+- Review dialogue and speaker suggestions before casting. Save the cast, mix, sound palette and typed dictionary as a template for future episodes.
+- Import chapters from an EPUB, estimate reading time and export an M4B audiobook with chapter titles.
+- Pair narration with your own images and video clips and export a 1080p MP4. Turn selected passages into a separate teaser project.
+- Preview suggested sound effects, add your own audio and pin a sound or shot to a phrase. Phrase timing is estimated and can be adjusted.
+- Schedule generation, pause waiting work and review replacement takes. Check for changes in voice, pace, pronunciation and volume before export.
+- Use local CLI and MCP tools to manage productions and audition personas.
+
+### Everyday improvements
+
+- Reuse a recent take’s script without losing your voice settings. Voicebox asks before replacing a draft.
+- Press **Command K** or **Ctrl K** in a project to find tools and switch between Edit, Mix and Review.
+- Choose experimental Qwen 0.6B or 1.7B CUDA graphs when a compatible NVIDIA server offers them. Both use the corresponding standard model download.
+
+### Fixes
+
+- Keep chapter headings out of narration, flag outdated takes and report when copying YouTube chapters fails.
+- Clear ambiguous pronunciation tags when inserting or deleting repeated names.
+- Load offline Qwen CUDA graph components from the same model snapshot.
+
+_Voicebox is free and open source, built with [Capy](https://capy.ai?utm_source=voicebox&utm_medium=changelog&utm_campaign=built-with-capy)._
+
 ## [0.6.2] - 2026-11-25
 
 Voicebox DS has a new icon with DoubleSharp’s multicolor loops around a gold waveform. The desktop sidebar shows the icon beside the app name, and the startup screen and About page use the same branding.
@@ -885,7 +920,8 @@ The first public release of Voicebox — an open-source voice synthesis studio p
 
 Tauri v2, React, TypeScript, Tailwind CSS, FastAPI, Qwen3-TTS, Whisper, SQLite
 
-[Unreleased]: https://github.com/doublesharp/voicebox-ds/compare/ds-v0.6.2...HEAD
+[Unreleased]: https://github.com/doublesharp/voicebox-ds/compare/ds-v0.7.0...HEAD
+[0.7.0]: https://github.com/doublesharp/voicebox-ds/compare/ds-v0.6.2...ds-v0.7.0
 [0.6.2]: https://github.com/doublesharp/voicebox-ds/compare/ds-v0.6.1...ds-v0.6.2
 [0.6.1]: https://github.com/doublesharp/voicebox-ds/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/jamiepine/voicebox/compare/v0.5.0...v0.6.0
