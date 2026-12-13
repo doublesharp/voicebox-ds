@@ -306,6 +306,18 @@ def checked_tags(passage, rules, tags, *, prune=False):
     return kept
 
 
+def _rebase_tag(old, new, left, right, start, width):
+    """Map a code-point span using the full common prefix and suffix lengths."""
+    limit = min(old, new)
+    if start + width <= left:
+        # A repeated word can be contained in both ends of the shorter text.
+        # Removing or inserting a copy gives two plausible origins. Ask again.
+        return start if start + right < limit else None
+    if start >= old - min(right, limit - left):
+        return start + new - old
+    return None
+
+
 def refresh_tags(passage, rules, previous_text=None):
     """Preserve only unedited spans across a contiguous edit. Never shift a tag onto another homograph."""
     if not passage.get("pronunciation_tags"):
@@ -317,14 +329,15 @@ def refresh_tags(passage, rules, previous_text=None):
         limit = min(len(previous_text), len(new))
         while left < limit and previous_text[left] == new[left]:
             left += 1
-        while right < limit - left and previous_text[-right - 1] == new[-right - 1]:
+        while right < limit and previous_text[-right - 1] == new[-right - 1]:
             right += 1
         sizes = {r["id"]: len(r["source"]) for r in rules}
-        tags = [
-            dict(t, start=t["start"] + (0 if t["start"] < left else len(new) - len(previous_text)))
-            for t in tags
-            if t["start"] + sizes[t["rule_id"]] <= left or t["start"] >= len(previous_text) - right
-        ]
+        moved = []
+        for tag in tags:
+            start = _rebase_tag(len(previous_text), len(new), left, right, tag["start"], sizes[tag["rule_id"]])
+            if start is not None:
+                moved.append(dict(tag, start=start))
+        tags = moved
     passage["pronunciation_tags"] = checked_tags(passage, rules, tags, prune=True)
 
 

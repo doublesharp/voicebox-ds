@@ -375,3 +375,30 @@ def test_voice_sample_word_times_use_only_attached_audio_and_allow_manual_fallba
 
     monkeypatch.setattr(transcribe, "recognize_words", changed)
     assert client.post(url, json=body).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "expected"),
+    [
+        ("Mira in Mira", "Mira", "Mira"),
+        ("Mira", "Mira in Mira", "Mira in Mira"),
+        ("Mira in Mira", "🎙 Mira in Mira", "🎙 Myra in Meera"),
+        ("Mira in Mira", "Mira reports from Mira", "Myra reports from Meera"),
+        ("Mira in Mira", "Mira in Lima", "Myra in Lima"),
+        ("Mira in Mira", "Mira in Mira", "Myra in Meera"),
+    ],
+)
+def test_tag_edit_preserves_only_unambiguous_mentions(before, after, expected):
+    from backend.studio.pronunciation import passage_pronunciation, refresh_tags
+
+    rules = [
+        rule("Mira", "Myra", id="host", context="Presenter"),
+        rule("Mira", "Meera", id="place", context="Town"),
+    ]
+    tags = [{"rule_id": "host", "start": 0}]
+    if before.count("Mira") == 2:
+        tags.append({"rule_id": "place", "start": before.rindex("Mira")})
+    passage = {"text": after, "pronunciation_tags": tags}
+    refresh_tags(passage, rules, before)
+    assert passage_pronunciation(passage, rules)[0] == expected
+    assert passage["text"] == after
